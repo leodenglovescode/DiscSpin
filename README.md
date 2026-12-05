@@ -1,0 +1,58 @@
+<img src="docs/images/discspin-icon.png" width="96" height="96" align="right" alt="DiscSpin app icon">
+
+# DiscSpin
+
+DiscSpin plays physical audio CDs on macOS 26 Tahoe and later. It uses SwiftUI, Apple’s Liquid Glass, and AVFoundation. No Homebrew packages or import step are required.
+
+## Screenshots
+
+![DiscSpin player showing the spinning Halocline Relay disc, a nine-track list, and Liquid Glass playback controls](docs/images/tracklist.png)
+
+*The spinning disc and tracklist.*
+
+![DiscSpin player showing a square blue-hour album cover beside a timed lyric view with the active line highlighted](docs/images/lyrics.png)
+
+*The static album cover and synced lyrics.*
+
+These screenshots were captured in the running macOS app. **Halocline Relay**, Vesper Lattice, the track names, and the lyrics were created for the demo, along with the original cover art.
+
+<!-- Demo cover generated with the built-in imagegen tool. Prompt: Generate only a square original fictional album cover image for music app screenshots. Hypnagogic long exposure photograph of an isolated abandoned radio relay pavilion with a small glowing coral window on a dark reflective salt flat at blue hour, with a wide indigo and electric cobalt sky and a thin pale peach horizon. Surreal atmospheric analog film grain, carefully balanced minimalist composition, centered pavilion in middle third clearly readable when square cover is circle-cropped for a CD. Stylish album cover suitable for a fictional electronic ambient release. Full-bleed image, no border. No lettering or typography, no labels, logos, people, real album imagery, or recognizable art. Do not generate UI or a CD mockup. -->
+
+## Build and open
+
+With Xcode 26 or later installed:
+
+```sh
+./build-app.sh
+open dist/DiscSpin.app
+```
+
+The build script assembles the app for the current Mac architecture and uses ad hoc signing by default. You can also open `Package.swift` in Xcode to work on the source.
+
+For builds distributed outside the Mac App Store, sign with a Developer ID Application identity and notarize the signed app before distribution:
+
+```sh
+DISCSPIN_DEVELOPER_ID="Developer ID Application: Your Name (TEAMID)" ./build-app.sh release
+```
+
+macOS asks for removable-volume access the first time DiscSpin reads a mounted audio CD. Release builds signed with the same Developer ID identity and bundle identifier let macOS recognize the app across updates. Ad hoc development builds can prompt again after changes.
+
+## Play a CD
+
+Connect a compatible optical drive and insert a music CD. DiscSpin plays the first track by default as soon as macOS mounts the audio CD. In **DiscSpin → Settings → Playback**, turn off autoplay to load the disc without starting playback. DiscSpin continues watching for CDs while the app is running. To launch it on insertion after quitting, select DiscSpin under **System Settings → CDs & DVDs → When you insert a music CD**. macOS shows that settings pane when it recognizes an optical drive.
+
+The toolbar’s disc menu lets you eject, select another mounted CD, refresh the album match, or choose a different release when MusicBrainz returns several. On the right, switch between **Tracklist** and **Lyrics**. Clicking a timed lyric seeks to that line. On the left, choose the spinning CD, a static cover, or the spectrum visualizer once revealed in **Settings → Appearance**. Appearance settings also control rotation, rotation speed, the optical reading head, and the window’s glass opacity. The reading head is off by default. You can adjust the lyrics font size and turn off auto-scroll for timed lyrics there.
+
+## Providers
+
+- **MusicBrainz** looks for an exact Disc ID first, then compares track layouts for pressings without an exact entry. In **Settings → Providers → Pressing selection**, choose **Automatic** to use the closest match or **Ask me** to choose among ambiguous or approximate matches. If there’s no match, playback uses the names supplied by macOS.
+- **Cover Art Archive** supplies album artwork, with a release-group fallback when the exact edition has no cover. Leave the artwork URL blank to disable downloads.
+- **LRCLIB** looks up the active track by title, artist, album, and duration when the Lyrics pane is open. It shows synced lyrics when available and plain lyrics otherwise.
+
+In **Settings → Providers**, you can disable metadata or lyrics, or supply the base URL of a compatible server. Enter the base URL without `/ws/2` or `/api`. Public providers use HTTPS. For a self-hosted provider, use HTTPS or an HTTP endpoint permitted by macOS’s local networking policy.
+
+DiscSpin currently uses the audio-CD volume mounted by macOS (`cddafs`). It has no raw-drive fallback for a drive or disc that macOS cannot mount.
+
+## Pressing and artwork cache
+
+DiscSpin remembers the selected pressing, metadata, and cover for each disc table of contents. A remembered pressing is reused on reinsertion, including in **Ask me** mode. Choose **Refresh Album Match** to look up the disc again. In **Settings → Cache**, turn caching off or set the maximum size. The default is 1 GB (1,000 MB), with least recently used entries removed first. DiscSpin stores the entries as JSON in `~/Library/Caches/DiscSpin/Pressings`.

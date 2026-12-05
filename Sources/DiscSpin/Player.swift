@@ -1,0 +1,517 @@
+import AppKit
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class Player {
+    enum Detail: String, CaseIterable, Identifiable {
+        case tracks = "Tracklist"
+        case lyrics = "Lyrics"
+        var id: Self { self }
+    }
+
+    let preferences: Preferences
+    private let audio = CDPlayback()
+    private let musicBrainz = MusicBrainz()
+    private let artworkStore = ArtworkStore()
+    private let pressingCache = PressingCache()
+    private var cacheWriteTask: Task<Void, Never>?
+    private var cacheGeneration = 0
+    private var cacheEnabled = false
+    private var cacheLimit = 0
+    private var loadedCover: PressingCache.Cover?
+    private var mounted: CDMount?
+    private var loadingMount: CDMount?
+    private var scanTask: Task<Void, Never>?
+    private var loadTask: Task<Void, Never>?
+    private var metadataTask: Task<Void, Never>?
+    private var artworkTask: Task<Void, Never>?
+    private var lyricsTask: Task<Void, Never>?
+    private var clockTask: Task<Void, Never>?
+    private var observers: [any NSObjectProtocol] = []
+    private var catalogKey: String?
+    private var pressingSelection: PressingSelection?
+    var choosingPressing = false
+    private var artworkKey: String?
+    private var lyricKey: URL?
+    private var lyricsCache: [URL: Lyrics] = [:]
+    private var ending = false
+    private var ejecting = false
+
+    private(set) var disc: AudioDisc?
+    private(set) var mounts: [CDMount] = []
+    private(set) var albums: [Album] = []
+    private(set) var album: Album?
+    private(set) var artwork: NSImage?
+    private(set) var artworkUnavailable = false
+    private(set) var currentIndex = 0
+    private(set) var playing = false
+    private(set) var elapsed = 0.0
+    private(set) var trackDuration = 0.0
+    private(set) var spectrum: [Float] = []
+    private(set) var spinAngle = 0.0
+    private(set) var spinDate = Date()
+    private var spinSpeed = 12.0
+    private(set) var sourceMessage: String?
+    private(set) var metadataMessage: String?
+    private(set) var lyricMessage: String?
+    private(set) var lyrics: Lyrics?
+    private(set) var lyricLines: [LyricLine] = []
+    var detail: Detail = .tracks { didSet { updateLyrics() } }
+
+    init(preferences: Preferences) {
+        self.preferences = preferences
+        self.audio.onError = { [weak self] error in
+            guard let self else { return }
+            self.setPlaying(false)
+            self.audio.close()
+            self.sourceMessage = "Couldn’t read audio. \(error.localizedDescription)"
+        }
+        preferences.changed = { [weak self] in self?.settingsChanged() }
+        settingsChanged()
+    }
+
+    var track: DiscTrack? { disc?.tracks[safe: currentIndex] }
+    var title: String { album?.title ?? disc?.title ?? "DiscSpin" }
+    var artist: String? { album?.artist }
+    var canEject: Bool { mounted != nil && !ejecting }
+    var isPreview: Bool { disc != nil && mounted == nil }
+
+    func trackTitle(_ index: Int) -> String {
+        album?.tracks[safe: index]?.title ?? disc?.tracks[safe: index]?.title ?? ""
+    }
+
+    func trackArtist(_ index: Int) -> String? {
+        album?.tracks[safe: index]?.artist ?? artist
+    }
+
+    func start() {
+        guard clockTask == nil else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.scan() }
+            })
+        }
+        // Periodic discovery also covers a quiet mount and initial spins where the volume is not ready yet.
+        scanTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.scan()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        clockTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.tick()
+                try? await Task.sleep(for: .milliseconds(33))
+            }
+        }
+    }
+
+    func scanForAudioCDs() {
+        if isPreview { clearDisc() }
+        scan()
+    }
+
+    private func scan() {
+        mounts = CDMount.current().sorted { $0.device.localizedStandardCompare($1.device) == .orderedAscending }
+        if let mounted, mounts.contains(mounted) { return }
+        if let loadingMount, mounts.contains(loadingMount) { return }
+        if mounted != nil { clearDisc() }
+        if let first = mounts.first {
+            select(first)
+        } else {
+            loadTask?.cancel()
+            loadingMount = nil
+            sourceMessage = nil
+        }
+    }
+
+    func select(_ mount: CDMount) {
+        guard mount != mounted, mount != loadingMount else { return }
+        clearDisc()
+        loadingMount = mount
+        sourceMessage = "Reading audio CD…"
+        loadTask?.cancel()
+        loadTask = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) { Result { try mount.readDisc() } }.value
+            guard let self, !Task.isCancelled else { return }
+            self.loadingMount = nil
+            switch result {
+            case .success(let disc): self.accept(disc, from: mount)
+            case .failure(let error): self.sourceMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func accept(_ disc: AudioDisc, from mount: CDMount?) {
+        mounted = mount
+        self.disc = disc
+        sourceMessage = nil
+        currentIndex = 0
+        trackDuration = track?.duration ?? 0
+        if preferences.autoplay { play(0) }
+        updateMetadata()
+    }
+
+    func play(_ index: Int) {
+        guard let tracks = disc?.tracks, let track = tracks[safe: index] else { return }
+        ending = false
+        currentIndex = index
+        elapsed = 0
+        trackDuration = track.duration
+        sourceMessage = nil
+        audio.load(tracks, index: index, playing: true)
+        setPlaying(true)
+        updateLyrics()
+    }
+
+    func toggle() {
+        guard track != nil else { return }
+        if playing {
+            audio.pause()
+            setPlaying(false)
+        } else if ending || !audio.hasTrack {
+            play(currentIndex)
+        } else {
+            audio.resume()
+            setPlaying(true)
+        }
+    }
+
+    func seek(_ time: TimeInterval) {
+        guard let tracks = disc?.tracks else { return }
+        let target = min(max(0, time), max(0, trackDuration - 0.05))
+        audio.load(tracks, index: currentIndex, at: target, playing: playing)
+        ending = false
+        elapsed = target
+    }
+
+    func previous() {
+        if elapsed > 3 || currentIndex == 0 { seek(0) }
+        else { play(currentIndex - 1) }
+    }
+
+    func next() {
+        guard currentIndex + 1 < (disc?.tracks.count ?? 0) else { return }
+        play(currentIndex + 1)
+    }
+
+    func eject() {
+        guard let mounted, canEject else { return }
+        let wasPlaying = playing
+        let position = elapsed
+        ejecting = true
+        setPlaying(false)
+        let released = audio.close()
+        Task {
+            await released.value
+            let result = await Task.detached {
+                Result { try NSWorkspace.shared.unmountAndEjectDevice(at: mounted.url) }
+            }.value
+            ejecting = false
+            switch result {
+            case .success:
+                if self.mounted == mounted { clearDisc() }
+                scan()
+            case .failure(let error):
+                if self.mounted == mounted {
+                    seek(position)
+                    if wasPlaying { toggle() }
+                    sourceMessage = "Couldn’t eject the disc. \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func selectAlbum(_ id: String) {
+        selectAlbum(id, cover: nil, remember: true)
+    }
+
+    private func selectAlbum(_ id: String, cover: PressingCache.Cover?, remember: Bool) {
+        guard let match = albums.first(where: { $0.id == id }) else { return }
+        choosingPressing = false
+        metadataMessage = nil
+        if album?.id != id {
+            album = match
+            loadedCover = cover
+            updateArtwork()
+            updateLyrics()
+        }
+        if remember { rememberPressing() }
+    }
+
+    func refreshMetadata() {
+        catalogKey = nil
+        artworkKey = nil
+        updateMetadata(useCache: false)
+    }
+
+    private var catalogServer: String {
+        preferences.catalog == .custom ? preferences.musicBrainzURL : ServiceDefaults.musicBrainz
+    }
+
+    private var pressingCacheKey: PressingCache.Key? {
+        guard preferences.catalog != .off, !isPreview, let toc = disc?.toc else { return nil }
+        return PressingCache.Key(toc: toc.query, server: catalogServer)
+    }
+
+    private func rememberPressing() {
+        guard preferences.usesPressingCache, let key = pressingCacheKey, let album else { return }
+        let entry = PressingCache.Entry(toc: key.toc, catalogServer: key.server, matches: albums,
+                                       selectedID: album.id, cover: loadedCover)
+        let previous = cacheWriteTask
+        let generation = cacheGeneration
+        cacheWriteTask = Task { [weak self] in
+            await previous?.value
+            guard let self, self.preferences.usesPressingCache, self.cacheGeneration == generation else { return }
+            try? await self.pressingCache.save(entry, for: key, limit: self.preferences.pressingCacheLimitBytes)
+        }
+    }
+
+    private func clearDisc() {
+        mounted = nil
+        disc = nil
+        currentIndex = 0
+        elapsed = 0
+        trackDuration = 0
+        ending = false
+        sourceMessage = nil
+        setPlaying(false)
+        audio.close()
+        catalogKey = nil
+        updateMetadata()
+    }
+
+    private func settingsChanged() {
+        let now = Date()
+        spinAngle = angle(at: now).truncatingRemainder(dividingBy: 360)
+        spinDate = now
+        spinSpeed = preferences.rotatesDisc ? preferences.rpm : 0
+        audio.volume = Float(preferences.volume)
+        audio.measuresSpectrum = playing && preferences.visiblePane == .visualizer
+        let enabled = preferences.usesPressingCache
+        let limit = preferences.pressingCacheLimitBytes
+        if enabled != cacheEnabled || limit != cacheLimit {
+            if enabled != cacheEnabled { cacheGeneration += 1 }
+            let shouldSave = enabled && !cacheEnabled
+            cacheEnabled = enabled
+            cacheLimit = limit
+            if enabled {
+                let generation = cacheGeneration
+                let previous = cacheWriteTask
+                cacheWriteTask = Task { [weak self] in
+                    await previous?.value
+                    guard let self, self.cacheGeneration == generation, self.preferences.usesPressingCache else { return }
+                    try? await self.pressingCache.trim(to: self.preferences.pressingCacheLimitBytes)
+                }
+                if shouldSave { rememberPressing() }
+            }
+        }
+        updateMetadata()
+        if pressingSelection != preferences.pressingSelection {
+            pressingSelection = preferences.pressingSelection
+            applyPressingPreference()
+        }
+        updateArtwork()
+        updateLyrics()
+    }
+
+    private func applyPressingPreference() {
+        guard let first = albums.first else { return }
+        if preferences.pressingSelection.asksUser(about: albums) {
+            choosingPressing = true
+            if album == nil { metadataMessage = "Choose a pressing" }
+        } else {
+            selectAlbum(first.id)
+        }
+    }
+
+    func angle(at date: Date) -> Double {
+        spinAngle + (playing ? max(0, date.timeIntervalSince(spinDate)) * spinSpeed * 6 : 0)
+    }
+
+    private func setPlaying(_ value: Bool) {
+        guard value != playing else { return }
+        let now = Date()
+        spinAngle = angle(at: now).truncatingRemainder(dividingBy: 360)
+        spinDate = now
+        playing = value
+        audio.measuresSpectrum = value && preferences.visiblePane == .visualizer
+        if !value { spectrum = [] }
+    }
+
+    var discProgress: Double {
+        guard let tracks = disc?.tracks else { return 0 }
+        let finished = tracks.prefix(currentIndex).reduce(0) { $0 + $1.duration }
+        // A shorter recording ends before the edge of the 80-minute program area.
+        return min(1, (finished + elapsed) / (80 * 60))
+    }
+
+    private(set) var buffering = false
+
+    private func tick() {
+        let state = audio.tick()
+        buffering = audio.buffering
+        guard playing, let state else { return }
+        if state.index != currentIndex {
+            currentIndex = state.index
+            updateLyrics()
+        }
+        trackDuration = state.duration
+        elapsed = state.position
+        if state.ended {
+            setPlaying(false)
+            ending = true
+            audio.close()
+        } else if preferences.visiblePane == .visualizer {
+            spectrum = audio.spectrum
+        }
+    }
+
+    private func updateMetadata(useCache: Bool = true) {
+        let server = catalogServer
+        let key = disc.map { "\($0.mount.path)|\($0.discID ?? "")|\(preferences.catalog.rawValue)|\(server)" }
+        guard key != catalogKey || disc == nil else { return }
+        catalogKey = key
+        metadataTask?.cancel()
+        choosingPressing = false
+        albums = []
+        album = nil
+        loadedCover = nil
+        metadataMessage = nil
+        updateArtwork()
+        updateLyrics()
+        guard let disc, !isPreview, preferences.catalog != .off else { return }
+        guard let toc = disc.toc else {
+            metadataMessage = "Disc ID unavailable"
+            return
+        }
+        metadataMessage = "Looking up album…"
+        let cacheKey = PressingCache.Key(toc: toc.query, server: server)
+        metadataTask = Task {
+            if useCache, preferences.usesPressingCache,
+               let saved = await pressingCache.load(cacheKey),
+               saved.matches.first(where: { $0.id == saved.selectedID })?.tracks.count == disc.tracks.count {
+                guard !Task.isCancelled else { return }
+                if preferences.usesPressingCache {
+                    albums = saved.matches
+                    selectAlbum(saved.selectedID, cover: saved.cover, remember: false)
+                    return
+                }
+            }
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+                let matches = try await musicBrainz.releases(server: server, toc: toc, tracks: disc.tracks,
+                                                              discTitle: disc.title)
+                guard !Task.isCancelled else { return }
+                albums = matches
+                metadataMessage = matches.isEmpty ? "No catalog match" : nil
+                applyPressingPreference()
+            } catch {
+                guard !Task.isCancelled else { return }
+                metadataMessage = "Album lookup failed. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func retryArtwork() {
+        artworkKey = nil
+        updateArtwork()
+    }
+
+    private func updateArtwork() {
+        let server = preferences.artworkURL
+        let key = album.map { "\($0.id)|\(server)" }
+        guard key != artworkKey else { return }
+        artworkKey = key
+        artworkTask?.cancel()
+        artwork = nil
+        artworkUnavailable = false
+        guard let album, !server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if let cover = loadedCover, cover.server == server, let image = NSImage(data: cover.data) {
+            artwork = image
+            return
+        }
+        loadedCover = nil
+        let alternatives = albums.filter {
+            album.releaseGroup != nil && $0.releaseGroup == album.releaseGroup && $0.id != album.id
+        }.map(\.id)
+        artworkTask = Task {
+            let data = try? await artworkStore.cover(server: server, album: album, alternatives: alternatives)
+            guard !Task.isCancelled else { return }
+            artwork = data.flatMap(NSImage.init(data:))
+            artworkUnavailable = artwork == nil
+            if let data, artwork != nil {
+                loadedCover = PressingCache.Cover(server: server, data: data)
+                rememberPressing()
+            }
+        }
+    }
+
+    private func updateLyrics() {
+        guard detail == .lyrics, preferences.lyricsEnabled, let track,
+              let album, let artist = trackArtist(currentIndex), !artist.isEmpty else {
+            lyricsTask?.cancel()
+            lyricKey = nil
+            lyrics = nil
+            lyricLines = []
+            lyricMessage = !preferences.lyricsEnabled ? "Lyrics are turned off."
+                : (track == nil ? "Insert an audio CD to see lyrics." : "Lyrics need a matched album and artist.")
+            return
+        }
+        let url: URL
+        do {
+            url = try Lyrics.request(server: preferences.lyricsURL, track: trackTitle(currentIndex),
+                                     artist: artist, album: album.title, duration: track.duration)
+        } catch {
+            lyricsTask?.cancel()
+            lyricKey = nil
+            lyrics = nil
+            lyricLines = []
+            lyricMessage = error.localizedDescription
+            return
+        }
+        guard url != lyricKey else { return }
+        lyricsTask?.cancel()
+        lyricKey = url
+        lyrics = nil
+        lyricLines = []
+        if let cached = lyricsCache[url] {
+            applyLyrics(cached)
+            return
+        }
+        lyricMessage = "Finding lyrics…"
+        lyricsTask = Task {
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+                let data = try await Service.fetch(url)
+                guard !Task.isCancelled else { return }
+                let result = try data.map { try JSONDecoder().decode(Lyrics.self, from: $0) }
+                lyricsCache[url] = result
+                applyLyrics(result)
+            } catch {
+                guard !Task.isCancelled else { return }
+                lyricMessage = "Lyrics unavailable. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func applyLyrics(_ result: Lyrics?) {
+        lyrics = result
+        lyricLines = result?.lines ?? []
+        lyricMessage = result?.instrumental == true ? "This track is instrumental." : "No lyrics found for this track."
+    }
+
+    #if DEBUG
+    func previewDisc(at path: String) throws {
+        let mount = CDMount(device: "", url: URL(fileURLWithPath: path, isDirectory: true))
+        let fixture = try mount.readDisc()
+        accept(fixture, from: nil)
+    }
+    #endif
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
