@@ -20,7 +20,8 @@ build_binary() {
     target=$2
     shift 2
     set -- --scratch-path "$PWD/.build/app-$architecture" --triple "$target" \
-        -Xswiftc -target -Xswiftc "$target" -Xlinker -rpath -Xlinker @executable_path/../Frameworks "$@"
+        -Xswiftc -target -Xswiftc "$target" -Xcc -target -Xcc "$target" \
+        -Xlinker -rpath -Xlinker @executable_path/../Frameworks "$@"
     xcrun swift build -c "$configuration" "$@" >&2
     xcrun swift build -c "$configuration" --show-bin-path "$@"
 }

@@ -13,6 +13,7 @@ final class Player: ObservableObject {
     let preferences: Preferences
     private let audio = CDPlayback()
     private let discord = DiscordPresence()
+    private lazy var systemPlayback = SystemPlayback()
     private let musicBrainz = MusicBrainz()
     private let artworkStore = ArtworkStore()
     private let pressingCache = PressingCache()
@@ -45,9 +46,16 @@ final class Player: ObservableObject {
     @Published private(set) var mounts: [CDMount] = []
     @Published private(set) var albums: [Album] = []
     @Published private(set) var album: Album? {
-        didSet { updateDiscordPresence(preserveTiming: true) }
+        didSet {
+            updateDiscordPresence(preserveTiming: true)
+            updateSystemPlayback()
+        }
     }
-    @Published private(set) var artwork: NSImage?
+    @Published private(set) var artwork: NSImage? {
+        didSet {
+            if artwork !== oldValue { updateSystemPlayback() }
+        }
+    }
     @Published private(set) var artworkUnavailable = false
     @Published private(set) var currentIndex = 0
     @Published private(set) var playing = false
@@ -92,6 +100,7 @@ final class Player: ObservableObject {
 
     func start() {
         guard clockTask == nil else { return }
+        systemPlayback.register(player: self)
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -111,6 +120,7 @@ final class Player: ObservableObject {
                 try? await Task.sleep(nanoseconds: 33_000_000)
             }
         }
+        updateSystemPlayback()
     }
 
     func scanForAudioCDs() {
@@ -156,6 +166,7 @@ final class Player: ObservableObject {
         currentIndex = 0
         trackDuration = track?.duration ?? 0
         if preferences.autoplay { play(0) }
+        else { updateSystemPlayback() }
         updateMetadata()
     }
 
@@ -168,6 +179,7 @@ final class Player: ObservableObject {
         sourceMessage = nil
         audio.load(tracks, index: index, playing: true)
         setPlaying(true)
+        updateSystemPlayback()
         updateDiscordPresence()
         updateLyrics()
     }
@@ -192,6 +204,16 @@ final class Player: ObservableObject {
         ending = false
         elapsed = target
         updateDiscordPresence()
+        updateSystemPlayback()
+    }
+
+    func stop() {
+        guard track != nil else { return }
+        audio.close()
+        elapsed = 0
+        ending = false
+        setPlaying(false)
+        updateSystemPlayback()
     }
 
     func previous() {
@@ -286,6 +308,7 @@ final class Player: ObservableObject {
         sourceMessage = nil
         setPlaying(false)
         audio.close()
+        updateSystemPlayback()
         catalogKey = nil
         updateMetadata()
     }
@@ -348,6 +371,23 @@ final class Player: ObservableObject {
         audio.measuresSpectrum = value && preferences.visiblePane == .visualizer
         if !value { spectrum = [] }
         updateDiscordPresence()
+        updateSystemPlayback()
+    }
+
+    private func updateSystemPlayback() {
+        guard clockTask != nil else { return }
+        guard track != nil else {
+            systemPlayback.publish(nil)
+            return
+        }
+        systemPlayback.publish(SystemPlayback.Track(
+            title: trackTitle(currentIndex), artist: trackArtist(currentIndex), album: title,
+            artwork: artwork,
+            duration: trackDuration, position: elapsed,
+            state: playing ? .playing : (ending || !audio.hasTrack ? .stopped : .paused),
+            advancing: playing && !audio.buffering,
+            hasNext: currentIndex + 1 < (disc?.tracks.count ?? 0)
+        ))
     }
 
     private func updateDiscordPresence(preserveTiming: Bool = false) {
@@ -394,11 +434,12 @@ final class Player: ObservableObject {
             currentIndex = state.index
             updateLyrics()
         }
-        if trackDuration != state.duration { trackDuration = state.duration }
+        let durationChanged = trackDuration != state.duration
+        if durationChanged { trackDuration = state.duration }
         if elapsed != state.position { elapsed = state.position }
         if state.ended {
-            setPlaying(false)
             ending = true
+            setPlaying(false)
             audio.close()
         } else if preferences.visiblePane == .visualizer {
             spectrum = audio.spectrum
@@ -406,6 +447,9 @@ final class Player: ObservableObject {
         if !state.ended && preferences.discordPresence && DiscordPresence.applicationID != nil
             && (advanced || discordTimingPending || discordActivity == nil) {
             updateDiscordPresence()
+        }
+        if !state.ended && (advanced || bufferingChanged || durationChanged) {
+            updateSystemPlayback()
         }
     }
 
@@ -505,8 +549,10 @@ final class Player: ObservableObject {
             return
         }
         let url: URL
+        let server = preferences.lyricsURL
+        let title = trackTitle(currentIndex)
         do {
-            url = try Lyrics.request(server: preferences.lyricsURL, track: trackTitle(currentIndex),
+            url = try Lyrics.request(server: server, track: title,
                                      artist: artist, album: album.title, duration: track.duration)
         } catch {
             lyricsTask?.cancel()
@@ -529,9 +575,9 @@ final class Player: ObservableObject {
         lyricsTask = Task {
             do {
                 try await Task.sleep(nanoseconds: 250_000_000)
-                let data = try await Service.fetch(url)
+                let result = try await Lyrics.fetch(url, server: server, track: title, artist: artist,
+                                                    duration: track.duration)
                 guard !Task.isCancelled else { return }
-                let result = try data.map { try JSONDecoder().decode(Lyrics.self, from: $0) }
                 lyricsCache[url] = result
                 applyLyrics(result)
             } catch {

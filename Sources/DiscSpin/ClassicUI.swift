@@ -298,9 +298,8 @@ private struct ClassicMediaView: View {
 
     var body: some View {
         VStack {
-            GeometryReader { geometry in
-                self.display(side: min(geometry.size.width, geometry.size.height) * 0.86)
-                    .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+            MediaPaneLayout(showsAudioQuality: preferences.showsAudioQuality, hasAudio: player.track != nil) { side in
+                self.display(side: side)
             }
             Picker("Display", selection: Binding(get: { preferences.visiblePane }, set: { preferences.leftPane = $0 })) {
                 ForEach(LeftPane.allCases.filter { $0 != .visualizer || preferences.visualizer }) {
@@ -372,10 +371,12 @@ private struct ClassicDiscMask: Shape {
 private struct ClassicLyrics: NSViewRepresentable {
     @ObservedObject var player: Player
     @ObservedObject var preferences: Preferences
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     final class Coordinator {
         var lastText = ""
         var lastLine: Int?
+        var lastWordRange: NSRange?
         var lastSize = 0.0
         var lastScrollsLyrics = false
     }
@@ -395,36 +396,73 @@ private struct ClassicLyrics: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let text = scroll.documentView as? NSTextView else { return }
         let lines = player.lyricLines
-        let active = lines.lastIndex { $0.time <= player.elapsed }
+        let active = player.lyrics?.activeLine(at: player.elapsed)
         let lyrics = lines.isEmpty ? (player.lyrics?.plainLyrics ?? "") : lines.map(\.text).joined(separator: "\n")
         let size = preferences.lyricFontSize
         let scrolls = preferences.scrollsLyrics && !lines.isEmpty
         let coordinator = context.coordinator
+        let location = active.map { index in
+            lines.prefix(index).reduce(0) { $0 + $1.text.utf16.count + 1 }
+        }
+        let wordRange = active.flatMap { index -> NSRange? in
+            let line = lines[index]
+            guard let location, let word = line.activeWord(at: player.elapsed) else { return nil }
+            let offset = line.words.prefix(word).reduce(0) { $0 + $1.text.utf16.count }
+            return NSRange(location: location + offset, length: line.words[word].text.utf16.count)
+        }
         guard lyrics != coordinator.lastText || active != coordinator.lastLine || size != coordinator.lastSize ||
-              scrolls != coordinator.lastScrollsLyrics else { return }
+              wordRange != coordinator.lastWordRange || scrolls != coordinator.lastScrollsLyrics else { return }
+        let lyricsChanged = coordinator.lastText != lyrics
         let selectionChanged = coordinator.lastLine != active || coordinator.lastText != lyrics || !coordinator.lastScrollsLyrics
         coordinator.lastText = lyrics
         coordinator.lastLine = active
+        coordinator.lastWordRange = wordRange
         coordinator.lastSize = size
         coordinator.lastScrollsLyrics = scrolls
 
         let style = NSMutableParagraphStyle()
         style.paragraphSpacing = 9
         let attributed = NSMutableAttributedString(string: lyrics, attributes: [
-            .font: NSFont.systemFont(ofSize: CGFloat(size)),
+            .font: NSFont.systemFont(ofSize: CGFloat(size), weight: lines.isEmpty ? .regular : .semibold),
             .foregroundColor: lines.isEmpty ? NSColor.labelColor : NSColor.secondaryLabelColor,
             .paragraphStyle: style
         ])
         var activeRange: NSRange?
-        if let active {
-            let location = lines.prefix(active).reduce(0) { $0 + ($1.text as NSString).length + 1 }
+        if let active, let location {
             let range = NSRange(location: location, length: (lines[active].text as NSString).length)
-            attributed.addAttributes([.font: NSFont.boldSystemFont(ofSize: CGFloat(size)), .foregroundColor: NSColor.labelColor],
-                                     range: range)
+            attributed.addAttribute(.foregroundColor, value: NSColor.labelColor, range: range)
             activeRange = range
         }
+        if let wordRange {
+            let glow = NSShadow()
+            glow.shadowBlurRadius = 5
+            glow.shadowColor = NSColor.labelColor.withAlphaComponent(0.35)
+            attributed.addAttributes([.shadow: glow, .strokeWidth: -1], range: wordRange)
+        }
         text.textStorage?.setAttributedString(attributed)
-        if scrolls && selectionChanged, let activeRange { text.scrollRangeToVisible(activeRange) }
+        if scrolls && selectionChanged, let activeRange, activeRange.length > 0 {
+            scrollToLine(activeRange, text: text, scroll: scroll, animated: !reduceMotion && !lyricsChanged)
+        }
+    }
+
+    private func scrollToLine(_ range: NSRange, text: NSTextView, scroll: NSScrollView, animated: Bool) {
+        guard let layout = text.layoutManager, let container = text.textContainer else { return }
+        layout.ensureLayout(for: container)
+        let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        let bounds = layout.boundingRect(forGlyphRange: glyphs, in: container)
+        let clip = scroll.contentView
+        let target = NSPoint(x: clip.bounds.minX, y: bounds.midY + text.textContainerOrigin.y - clip.bounds.height / 2)
+        let origin = clip.constrainBoundsRect(NSRect(origin: target, size: clip.bounds.size)).origin
+        if animated {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.38
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                clip.animator().setBoundsOrigin(origin)
+            }
+        } else {
+            clip.scroll(to: origin)
+            scroll.reflectScrolledClipView(clip)
+        }
     }
 }
 
@@ -440,6 +478,7 @@ private struct ClassicSettingsView: View {
                 Slider(value: $preferences.rpm, in: 1...60) { Text("CD rotation speed") }
                     .disabled(!preferences.rotatesDisc)
                 Toggle("Show optical reading head", isOn: $preferences.showsReadHead)
+                Toggle("Show audio quality", isOn: $preferences.showsAudioQuality)
                 Toggle("Reveal the visualizer", isOn: $preferences.visualizer)
                 Slider(value: $preferences.glassOpacity, in: 0...1) { Text("Background opacity") }
 

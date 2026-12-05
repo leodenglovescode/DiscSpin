@@ -71,6 +71,7 @@ struct SettingsView: View {
                 }
                 .disabled(!prefs.rotatesDisc)
                 Toggle("Show optical reading head", isOn: $preferences.showsReadHead)
+                Toggle("Show audio quality", isOn: $preferences.showsAudioQuality)
             }
             Section("Lyrics") {
                 LabeledContent("Font size") {

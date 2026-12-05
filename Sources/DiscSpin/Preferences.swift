@@ -29,6 +29,7 @@ final class Preferences: ObservableObject {
     @Published var glassOpacity: Double { didSet { save(glassOpacity, "glassOpacity") } }
     @Published var rotatesDisc: Bool { didSet { save(rotatesDisc, "rotatesDisc") } }
     @Published var showsReadHead: Bool { didSet { save(showsReadHead, "showsReadHead") } }
+    @Published var showsAudioQuality: Bool { didSet { save(showsAudioQuality, "showsAudioQuality") } }
     @Published var lyricFontSize: Double { didSet { save(lyricFontSize, "lyricFontSize") } }
     @Published var scrollsLyrics: Bool { didSet { save(scrollsLyrics, "scrollsLyrics") } }
     @Published var rpm: Double { didSet { save(rpm, "rpm") } }
@@ -49,7 +50,8 @@ final class Preferences: ObservableObject {
         defaults.register(defaults: [
             "autoplay": true, "glassOpacity": 0.28, "rpm": 12.0, "visualizer": false,
             "discordPresence": false,
-            "rotatesDisc": true, "showsReadHead": false, "lyricFontSize": 22.0, "scrollsLyrics": true,
+            "rotatesDisc": true, "showsReadHead": false, "showsAudioQuality": true,
+            "lyricFontSize": 22.0, "scrollsLyrics": true,
             "leftPane": LeftPane.disc.rawValue, "catalog": CatalogProvider.musicBrainz.rawValue, "pressingSelection": PressingSelection.automatic.rawValue,
             "usesPressingCache": true, "pressingCacheLimitMB": 1000,
             "musicBrainzURL": ServiceDefaults.musicBrainz, "artworkURL": ServiceDefaults.artwork,
@@ -60,6 +62,7 @@ final class Preferences: ObservableObject {
         glassOpacity = defaults.double(forKey: "glassOpacity")
         rotatesDisc = defaults.bool(forKey: "rotatesDisc")
         showsReadHead = defaults.bool(forKey: "showsReadHead")
+        showsAudioQuality = defaults.bool(forKey: "showsAudioQuality")
         lyricFontSize = defaults.double(forKey: "lyricFontSize")
         scrollsLyrics = defaults.bool(forKey: "scrollsLyrics")
         rpm = defaults.double(forKey: "rpm")

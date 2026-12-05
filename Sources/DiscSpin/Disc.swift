@@ -4,6 +4,13 @@ import Darwin
 import Foundation
 import IOKit
 
+enum AudioCDFormat {
+    static let sampleRate = 44_100
+    static let bitDepth = 16
+    static let channels = 2
+    static let bytesPerSecond = sampleRate * channels * bitDepth / 8
+}
+
 struct DiscTrack: Identifiable, Sendable {
     let number: Int
     let file: URL
@@ -53,7 +60,7 @@ struct CDMount: Hashable, Sendable {
             let label = name.dropFirst(digits.count).trimmingCharacters(in: .whitespacesAndNewlines)
             let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             // cddafs synthesizes a small AIFF header ahead of stereo 16-bit CD samples.
-            let duration = (Double(max(0, bytes - 54)) / 176_400)
+            let duration = Double(max(0, bytes - 54)) / Double(AudioCDFormat.bytesPerSecond)
             let title = label.isEmpty || label == "Audio Track" ? "Track \(number)" : label
             return DiscTrack(number: number, file: file, title: title, duration: duration)
         }.sorted { $0.number < $1.number }

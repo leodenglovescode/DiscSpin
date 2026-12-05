@@ -1,14 +1,70 @@
 import SwiftUI
 
+struct MediaPaneLayout<Content: View>: View {
+    let showsAudioQuality: Bool
+    let hasAudio: Bool
+    @ViewBuilder let content: (CGFloat) -> Content
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let labelHeight: CGFloat = 22
+            let spacing: CGFloat = 10
+            let labelSpace = showsAudioQuality ? labelHeight + spacing : 0
+            let side = max(0, min(min(size.width, size.height) * 0.86, size.height - labelSpace))
+            VStack(spacing: spacing) {
+                content(side).frame(width: side, height: side)
+                if showsAudioQuality {
+                    AudioQualityLabel(hasAudio: hasAudio).frame(height: labelHeight)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+private struct AudioQualityLabel: View {
+    let hasAudio: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var losslessColor: Color {
+        colorScheme == .dark ? Color(red: 0.55, green: 0.88, blue: 0.66) : Color(red: 0.12, green: 0.44, blue: 0.25)
+    }
+
+    private static let sampleRate = NumberFormatter.localizedString(
+        from: NSNumber(value: Double(AudioCDFormat.sampleRate) / 1_000), number: .decimal
+    )
+
+    var body: some View {
+        if hasAudio {
+            HStack(spacing: 8) {
+                Text("Lossless")
+                    .fontWeight(.semibold)
+                    .foregroundColor(losslessColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(losslessColor.opacity(0.13)))
+                Text("\(AudioCDFormat.bitDepth)-bit · \(Self.sampleRate) kHz · Stereo")
+                    .foregroundColor(.secondary)
+            }
+            .font(.caption)
+            .accessibilityElement(children: .combine)
+        } else {
+            Text("No audio source")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+}
+
 @available(macOS 26.0, *)
 struct MediaDisplay: View {
     @ObservedObject var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        GeometryReader { proxy in
+        MediaPaneLayout(showsAudioQuality: player.preferences.showsAudioQuality, hasAudio: player.track != nil) { side in
             let pane = player.preferences.visiblePane
-            let side = min(proxy.size.width, proxy.size.height) * 0.86
             Group {
                 switch pane {
                 case .disc:
@@ -48,9 +104,7 @@ struct MediaDisplay: View {
                         .accessibilityLabel("Audio spectrum")
                 }
             }
-            .frame(width: side, height: side)
             .shadow(color: .black.opacity(0.24), radius: 23, y: 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

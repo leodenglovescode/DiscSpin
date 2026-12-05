@@ -4,8 +4,9 @@ import PackageDescription
 let package = Package(
     name: "DiscSpin",
     platforms: [.macOS(.v10_15)],
+    dependencies: [.package(url: "https://github.com/jpsim/Yams.git", from: "6.2.2")],
     targets: [
-        .executableTarget(name: "DiscSpin"),
+        .executableTarget(name: "DiscSpin", dependencies: [.product(name: "Yams", package: "Yams")]),
         .testTarget(name: "DiscSpinTests", dependencies: ["DiscSpin"])
     ],
     swiftLanguageModes: [.v6]

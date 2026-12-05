@@ -29,13 +29,15 @@ import Testing
     #expect(components.queryItems?.first { $0.name == "duration" }?.value == "146")
 }
 
-@Test func syncedLyricsSortAndRetainBlankTimingMarkers() {
-    let lyrics = Lyrics(instrumental: false, plainLyrics: nil, syncedLyrics: """
+@Test func syncedLyricsSortAndRetainBlankTimingMarkers() throws {
+    let text = """
         [ar:An Artist]
         [00:04.10] [unused]
         [00:01.05][00:07.50] Hello
         [00:04.75]
-        """)
+        """
+    let data = try JSONSerialization.data(withJSONObject: ["syncedLyrics": text])
+    let lyrics = try JSONDecoder().decode(Lyrics.self, from: data)
     #expect(lyrics.lines.map(\.time) == [1.05, 4.10, 4.75, 7.5])
     #expect(lyrics.lines.map(\.text) == ["Hello", "[unused]", "", "Hello"])
 }

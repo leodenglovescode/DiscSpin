@@ -56,6 +56,10 @@ Connect a compatible optical drive and insert a music CD. DiscSpin plays the fir
 
 The toolbar’s disc menu lets you eject, select another mounted CD, refresh the album match, or choose a different release when MusicBrainz returns several. On the right, switch between **Tracklist** and **Lyrics**. Clicking a timed lyric seeks to that line. On the left, choose the spinning CD, a static cover, or the spectrum visualizer once revealed in **Settings → Appearance**. Appearance settings also control rotation, rotation speed, the optical reading head, and the window’s glass opacity. The reading head is off by default. You can adjust the lyrics font size and turn off auto-scroll for timed lyrics there.
 
+When macOS routes its media controls to DiscSpin, the keyboard media keys and Control Center can play, pause, and skip tracks.
+
+DiscSpin shows the CD’s lossless stereo format beneath the left panel. Turn it off with **Show audio quality** in Appearance settings.
+
 ## Discord Rich Presence
 
 In **DiscSpin → Settings → Playback** (the **Discord** section in classic Settings), enable **Show what I’m listening to on Discord**. It’s off by default. With Discord desktop open and its activity sharing enabled, DiscSpin sends the current track, artist, album, elapsed and total playback timing, and available artwork from the public Cover Art Archive. Pausing, ejecting the disc, or turning off the setting clears the activity.
@@ -66,7 +70,7 @@ Official releases include DiscSpin’s Discord Application ID. To enable Discord
 
 - **MusicBrainz** looks for an exact Disc ID first, then compares track layouts for pressings without an exact entry. In **Settings → Providers → Pressing selection**, choose **Automatic** to use the closest match or **Ask me** to choose among ambiguous or approximate matches. If there’s no match, playback uses the names supplied by macOS.
 - **Cover Art Archive** supplies album artwork, with a release-group fallback when the exact edition has no cover. Leave the artwork URL blank to disable downloads.
-- **LRCLIB** looks up the active track by title, artist, album, and duration when the Lyrics pane is open. It shows synced lyrics when available and plain lyrics otherwise.
+- **LRCLIB** looks up the active track by title, artist, album, and duration when the Lyrics pane is open. When LRCLIB provides word timing, DiscSpin highlights each word as it’s sung. It also supports line-synced and plain lyrics.
 
 In **Settings → Providers**, you can disable metadata or lyrics, or supply the base URL of a compatible server. Enter the base URL without `/ws/2` or `/api`. Public providers use HTTPS. For a self-hosted provider, use HTTPS or an HTTP endpoint permitted by macOS’s local networking policy.
 

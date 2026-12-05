@@ -246,31 +246,35 @@ private struct PressingPicker: View {
 private struct LyricsView: View {
     @ObservedObject var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     private var currentLine: Int? {
-        player.lyricLines.last { $0.time <= player.elapsed }?.id
+        player.lyrics?.activeLine(at: player.elapsed)
     }
 
     private var scrollTarget: Int? {
         guard player.preferences.scrollsLyrics else { return nil }
-        return currentLine ?? player.lyricLines.first?.id
+        return currentLine ?? player.lyricLines.last { $0.time <= player.elapsed }?.id ?? player.lyricLines.first?.id
     }
 
     var body: some View {
         if player.lyrics?.instrumental == true {
             unavailable
         } else if !player.lyricLines.isEmpty {
+            let current = currentLine
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 15) {
+                    LazyVStack(alignment: .leading, spacing: 15) {
                         ForEach(player.lyricLines) { line in
                             if line.text.isEmpty {
                                 Color.clear.frame(height: 8).id(line.id).accessibilityHidden(true)
                             } else {
                                 Button { player.seek(line.time) } label: {
-                                    Text(line.text)
-                                        .font(.system(size: player.preferences.lyricFontSize, weight: currentLine == line.id ? .bold : .medium))
-                                        .foregroundStyle(currentLine == line.id ? .primary : .secondary)
+                                    lineLabel(line, isCurrent: current == line.id)
+                                        .font(.system(size: player.preferences.lyricFontSize, weight: .semibold))
+                                        .foregroundStyle(colorScheme == .dark ? Color.white : Color.primary)
+                                        .opacity(current == line.id ? 1 : 0.58)
+                                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: current == line.id)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .buttonStyle(.plain)
@@ -282,9 +286,9 @@ private struct LyricsView: View {
                     .padding(.horizontal, 22)
                     .padding(.vertical, 10)
                 }
-                .onChange(of: scrollTarget, initial: true) { _, line in
+                .onChange(of: scrollTarget, initial: true) { previous, line in
                     guard let line else { return }
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
+                    withAnimation(reduceMotion || previous == nil ? nil : .easeInOut(duration: 0.38)) {
                         proxy.scrollTo(line, anchor: .center)
                     }
                 }
@@ -304,6 +308,31 @@ private struct LyricsView: View {
         }
     }
 
+    @ViewBuilder
+    private func lineLabel(_ line: LyricLine, isCurrent: Bool) -> some View {
+        if !line.words.isEmpty {
+            let word = isCurrent ? line.activeWord(at: player.elapsed) : nil
+            line.words.enumerated().reduce(Text(verbatim: "")) { result, entry in
+                let segment = Text(verbatim: entry.element.text).customAttribute(LyricSegment(index: entry.offset))
+                return Text("\(result)\(segment)")
+            }
+            .textRenderer(LyricWordRenderer(activeWord: word,
+                                            emphasis: word.map { emphasis(for: line.words[$0]) } ?? 0,
+                                            glow: colorScheme == .dark ? .white : .accentColor,
+                                            reducesMotion: reduceMotion))
+            .accessibilityLabel(Text(verbatim: line.text))
+        } else {
+            Text(verbatim: line.text)
+        }
+    }
+
+    private func emphasis(for word: LyricWord) -> Double {
+        let edge = min(0.11, (word.end - word.start) / 3)
+        guard edge > 0 else { return 0 }
+        let fraction = min(1, max(0, min(player.elapsed - word.start, word.end - player.elapsed) / edge))
+        return fraction * fraction * (3 - 2 * fraction)
+    }
+
     private var unavailable: some View {
         VStack(spacing: 12) {
             if player.lyricMessage == "Finding lyrics…" {
@@ -318,6 +347,44 @@ private struct LyricsView: View {
         .foregroundStyle(.secondary)
         .padding(22)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+@available(macOS 26.0, *)
+private struct LyricSegment: TextAttribute {
+    let index: Int
+}
+
+@available(macOS 26.0, *)
+private struct LyricWordRenderer: TextRenderer {
+    let activeWord: Int?
+    let emphasis: Double
+    let glow: Color
+    let reducesMotion: Bool
+
+    var displayPadding: EdgeInsets { EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10) }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            for run in line {
+                var drawing = context
+                if let activeWord, run[LyricSegment.self]?.index == activeWord {
+                    let intensity = reducesMotion ? 0.7 : emphasis
+                    if !reducesMotion {
+                        let center = run.typographicBounds.rect
+                        let scale = 1 + intensity * 0.08
+                        drawing.translateBy(x: center.midX, y: center.midY - 1.5 * intensity)
+                        drawing.scaleBy(x: scale, y: scale)
+                        drawing.translateBy(x: -center.midX, y: -center.midY)
+                    }
+                    drawing.opacity = 0.87 + intensity * 0.13
+                    drawing.addFilter(.shadow(color: glow.opacity(0.48 * intensity), radius: 5))
+                } else {
+                    drawing.opacity = 0.87
+                }
+                drawing.draw(run)
+            }
+        }
     }
 }
 
