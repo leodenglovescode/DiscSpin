@@ -1,7 +1,8 @@
 import SwiftUI
 
+@available(macOS 26.0, *)
 struct PlayerWindow: View {
-    @Bindable var player: Player
+    @ObservedObject var player: Player
 
     var body: some View {
         VStack(spacing: 0) {
@@ -158,8 +159,9 @@ struct PlayerWindow: View {
     }
 }
 
+@available(macOS 26.0, *)
 private struct CDMenu: View {
-    let player: Player
+    @ObservedObject var player: Player
 
     var body: some View {
         Menu {
@@ -188,8 +190,9 @@ private struct CDMenu: View {
     }
 }
 
+@available(macOS 26.0, *)
 private struct PressingPicker: View {
-    let player: Player
+    @ObservedObject var player: Player
     @Environment(\.dismiss) private var dismiss
     @State private var selected: String?
 
@@ -239,8 +242,9 @@ private struct PressingPicker: View {
     }
 }
 
+@available(macOS 26.0, *)
 private struct LyricsView: View {
-    let player: Player
+    @ObservedObject var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var currentLine: Int? {
@@ -317,8 +321,9 @@ private struct LyricsView: View {
     }
 }
 
+@available(macOS 26.0, *)
 private struct Transport: View {
-    let player: Player
+    @ObservedObject var player: Player
     @State private var scrubbing = false
     @State private var scrubTime = 0.0
     @State private var showingVolume = false

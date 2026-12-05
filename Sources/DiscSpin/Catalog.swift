@@ -50,11 +50,56 @@ struct Service {
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.setValue(ServiceDefaults.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(accept, forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.data(for: request)
+        let (data, response): (Data, URLResponse)
+        if #available(macOS 12.0, *) {
+            (data, response) = try await session.data(for: request)
+        } else {
+            (data, response) = try await fetchLegacy(request)
+        }
         guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         if response.statusCode == 404 { return nil }
         guard (200..<300).contains(response.statusCode) else { throw ServiceError.status(response.statusCode) }
         return data
+    }
+
+    private static func fetchLegacy(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        let pending = LegacyRequest()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let task = session.dataTask(with: request) { data, response, error in
+                    if let error { continuation.resume(throwing: error) }
+                    else if let data, let response { continuation.resume(returning: (data, response)) }
+                    else { continuation.resume(throwing: URLError(.badServerResponse)) }
+                }
+                pending.start(task)
+            }
+        } onCancel: {
+            pending.cancel()
+        }
+    }
+}
+
+private final class LegacyRequest: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: URLSessionDataTask?
+    private var cancelled = false
+
+    func start(_ task: URLSessionDataTask) {
+        lock.lock()
+        defer { lock.unlock() }
+        if cancelled { task.cancel() }
+        else {
+            self.task = task
+            task.resume()
+        }
+    }
+
+    func cancel() {
+        lock.lock()
+        defer { lock.unlock() }
+        cancelled = true
+        task?.cancel()
+        task = nil
     }
 }
 
@@ -135,8 +180,7 @@ actor MusicBrainz {
         }
     }
 
-    private let clock = ContinuousClock()
-    private var nextRequest: ContinuousClock.Instant?
+    private var nextRequest: UInt64 = 0
     func releases(server: String, toc: DiscTOC, tracks: [DiscTrack], discTitle: String) async throws -> [Album] {
         let request = try Service.url(server, path: ["ws", "2", "discid", toc.id], query: [
             .init(name: "fmt", value: "json"),
@@ -148,7 +192,7 @@ actor MusicBrainz {
         do {
             data = try await fetch(request)
         } catch ServiceError.status(let code) where code == 429 || code == 503 {
-            try await clock.sleep(for: .seconds(3))
+            try await Task.sleep(nanoseconds: 3_000_000_000)
             data = try await fetch(request)
         }
         guard let data else { return [] }
@@ -156,9 +200,10 @@ actor MusicBrainz {
     }
 
     private func fetch(_ url: URL) async throws -> Data? {
-        let slot = max(clock.now, nextRequest ?? clock.now)
-        nextRequest = slot.advanced(by: .seconds(1))
-        try await clock.sleep(until: slot)
+        let now = DispatchTime.now().uptimeNanoseconds
+        let slot = max(now, nextRequest)
+        nextRequest = slot + 1_000_000_000
+        if slot > now { try await Task.sleep(nanoseconds: slot - now) }
         return try await Service.fetch(url)
     }
 

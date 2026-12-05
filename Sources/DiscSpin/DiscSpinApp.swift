@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-@main
+@available(macOS 26.0, *)
 struct DiscSpinApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: DiscSpinDelegate
-    @State private var player: Player
+    @StateObject private var player: Player
 
     init() {
         #if DEBUG
@@ -16,7 +16,7 @@ struct DiscSpinApp: App {
         let player = Player(preferences: Preferences())
         #endif
         player.start()
-        _player = State(initialValue: player)
+        _player = StateObject(wrappedValue: player)
     }
 
     var body: some Scene {
@@ -52,5 +52,20 @@ struct DiscSpinApp: App {
 final class DiscSpinDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+}
+
+@main
+enum DiscSpinLauncher {
+    @MainActor static func main() {
+        if #available(macOS 26.0, *), !ProcessInfo.processInfo.arguments.contains("--classic-ui") {
+            DiscSpinApp.main()
+        } else {
+            let application = NSApplication.shared
+            let delegate = ClassicApplication()
+            application.setActivationPolicy(.regular)
+            application.delegate = delegate
+            withExtendedLifetime(delegate) { application.run() }
+        }
     }
 }

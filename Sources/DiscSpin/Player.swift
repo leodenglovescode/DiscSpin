@@ -1,9 +1,9 @@
 import AppKit
 import Foundation
-import Observation
+import Combine
 
-@MainActor @Observable
-final class Player {
+@MainActor
+final class Player: ObservableObject {
     enum Detail: String, CaseIterable, Identifiable {
         case tracks = "Tracklist"
         case lyrics = "Lyrics"
@@ -31,33 +31,33 @@ final class Player {
     private var observers: [any NSObjectProtocol] = []
     private var catalogKey: String?
     private var pressingSelection: PressingSelection?
-    var choosingPressing = false
+    @Published var choosingPressing = false
     private var artworkKey: String?
     private var lyricKey: URL?
     private var lyricsCache: [URL: Lyrics] = [:]
     private var ending = false
     private var ejecting = false
 
-    private(set) var disc: AudioDisc?
-    private(set) var mounts: [CDMount] = []
-    private(set) var albums: [Album] = []
-    private(set) var album: Album?
-    private(set) var artwork: NSImage?
-    private(set) var artworkUnavailable = false
-    private(set) var currentIndex = 0
-    private(set) var playing = false
-    private(set) var elapsed = 0.0
-    private(set) var trackDuration = 0.0
-    private(set) var spectrum: [Float] = []
-    private(set) var spinAngle = 0.0
-    private(set) var spinDate = Date()
+    @Published private(set) var disc: AudioDisc?
+    @Published private(set) var mounts: [CDMount] = []
+    @Published private(set) var albums: [Album] = []
+    @Published private(set) var album: Album?
+    @Published private(set) var artwork: NSImage?
+    @Published private(set) var artworkUnavailable = false
+    @Published private(set) var currentIndex = 0
+    @Published private(set) var playing = false
+    @Published private(set) var elapsed = 0.0
+    @Published private(set) var trackDuration = 0.0
+    @Published private(set) var spectrum: [Float] = []
+    @Published private(set) var spinAngle = 0.0
+    @Published private(set) var spinDate = Date()
     private var spinSpeed = 12.0
-    private(set) var sourceMessage: String?
-    private(set) var metadataMessage: String?
-    private(set) var lyricMessage: String?
-    private(set) var lyrics: Lyrics?
-    private(set) var lyricLines: [LyricLine] = []
-    var detail: Detail = .tracks { didSet { updateLyrics() } }
+    @Published private(set) var sourceMessage: String?
+    @Published private(set) var metadataMessage: String?
+    @Published private(set) var lyricMessage: String?
+    @Published private(set) var lyrics: Lyrics?
+    @Published private(set) var lyricLines: [LyricLine] = []
+    @Published var detail: Detail = .tracks { didSet { updateLyrics() } }
 
     init(preferences: Preferences) {
         self.preferences = preferences
@@ -97,13 +97,13 @@ final class Player {
         scanTask = Task { [weak self] in
             while !Task.isCancelled {
                 self?.scan()
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
         }
         clockTask = Task { [weak self] in
             while !Task.isCancelled {
                 self?.tick()
-                try? await Task.sleep(for: .milliseconds(33))
+                try? await Task.sleep(nanoseconds: 33_000_000)
             }
         }
     }
@@ -348,18 +348,18 @@ final class Player {
         return min(1, (finished + elapsed) / (80 * 60))
     }
 
-    private(set) var buffering = false
+    @Published private(set) var buffering = false
 
     private func tick() {
         let state = audio.tick()
-        buffering = audio.buffering
+        if buffering != audio.buffering { buffering = audio.buffering }
         guard playing, let state else { return }
         if state.index != currentIndex {
             currentIndex = state.index
             updateLyrics()
         }
-        trackDuration = state.duration
-        elapsed = state.position
+        if trackDuration != state.duration { trackDuration = state.duration }
+        if elapsed != state.position { elapsed = state.position }
         if state.ended {
             setPlaying(false)
             ending = true
@@ -401,7 +401,7 @@ final class Player {
                 }
             }
             do {
-                try await Task.sleep(for: .milliseconds(300))
+                try await Task.sleep(nanoseconds: 300_000_000)
                 let matches = try await musicBrainz.releases(server: server, toc: toc, tracks: disc.tracks,
                                                               discTitle: disc.title)
                 guard !Task.isCancelled else { return }
@@ -484,7 +484,7 @@ final class Player {
         lyricMessage = "Finding lyrics…"
         lyricsTask = Task {
             do {
-                try await Task.sleep(for: .milliseconds(250))
+                try await Task.sleep(nanoseconds: 250_000_000)
                 let data = try await Service.fetch(url)
                 guard !Task.isCancelled else { return }
                 let result = try data.map { try JSONDecoder().decode(Lyrics.self, from: $0) }

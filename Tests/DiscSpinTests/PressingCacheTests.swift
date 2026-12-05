@@ -13,7 +13,7 @@ private func cacheEntry(_ key: PressingCache.Key, selected: String, cover: Press
 }
 
 @Test func pressingAndCoverSurviveRestartAndFollowSelection() async throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
 
     let key = PressingCache.Key(toc: "1 1 30000 150", server: "https://musicbrainz.org")
@@ -37,7 +37,7 @@ private func cacheEntry(_ key: PressingCache.Key, selected: String, cover: Press
 }
 
 @Test func trimmingDropsOldestEntryAndSkipsOversizedArtwork() async throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
 
     let cache = PressingCache(directory: directory)
@@ -46,13 +46,13 @@ private func cacheEntry(_ key: PressingCache.Key, selected: String, cover: Press
     let huge = PressingCache.Key(toc: "1 1 50000 150", server: old.server)
     try await cache.save(cacheEntry(old, selected: "first"), for: old, limit: 8_000)
     try await cache.save(cacheEntry(recent, selected: "first"), for: recent, limit: 8_000)
-    let recentFile = directory.appending(path: recent.filename)
+    let recentFile = directory.appendingPathComponent(recent.filename)
     try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)],
                                           ofItemAtPath: recentFile.path)
     let size = try #require(recentFile.resourceValues(forKeys: [.fileSizeKey]).fileSize)
 
     #expect(await cache.load(recent) != nil)
-    let oldFile = directory.appending(path: old.filename)
+    let oldFile = directory.appendingPathComponent(old.filename)
     try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 2)],
                                           ofItemAtPath: oldFile.path)
     try await cache.trim(to: size)

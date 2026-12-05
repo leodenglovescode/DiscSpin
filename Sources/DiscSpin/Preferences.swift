@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 
 enum LeftPane: String, CaseIterable, Identifiable {
     case disc = "Spinning CD"
@@ -19,29 +19,29 @@ enum PressingSelection: String, CaseIterable, Identifiable {
     }
 }
 
-@MainActor @Observable
-final class Preferences {
+@MainActor
+final class Preferences: ObservableObject {
     private let defaults: UserDefaults
-    @ObservationIgnored var changed: (() -> Void)?
+    var changed: (() -> Void)?
 
-    var autoplay: Bool { didSet { save(autoplay, "autoplay") } }
-    var glassOpacity: Double { didSet { save(glassOpacity, "glassOpacity") } }
-    var rotatesDisc: Bool { didSet { save(rotatesDisc, "rotatesDisc") } }
-    var showsReadHead: Bool { didSet { save(showsReadHead, "showsReadHead") } }
-    var lyricFontSize: Double { didSet { save(lyricFontSize, "lyricFontSize") } }
-    var scrollsLyrics: Bool { didSet { save(scrollsLyrics, "scrollsLyrics") } }
-    var rpm: Double { didSet { save(rpm, "rpm") } }
-    var visualizer: Bool { didSet { save(visualizer, "visualizer") } }
-    var leftPane: LeftPane { didSet { save(leftPane.rawValue, "leftPane") } }
-    var pressingSelection: PressingSelection { didSet { save(pressingSelection.rawValue, "pressingSelection") } }
-    var usesPressingCache: Bool { didSet { save(usesPressingCache, "usesPressingCache") } }
-    var pressingCacheLimitMB: Int { didSet { save(pressingCacheLimitMB, "pressingCacheLimitMB") } }
-    var catalog: CatalogProvider { didSet { save(catalog.rawValue, "catalog") } }
-    var musicBrainzURL: String { didSet { save(musicBrainzURL, "musicBrainzURL") } }
-    var artworkURL: String { didSet { save(artworkURL, "artworkURL") } }
-    var lyricsEnabled: Bool { didSet { save(lyricsEnabled, "lyricsEnabled") } }
-    var lyricsURL: String { didSet { save(lyricsURL, "lyricsURL") } }
-    var volume: Double { didSet { save(volume, "volume") } }
+    @Published var autoplay: Bool { didSet { save(autoplay, "autoplay") } }
+    @Published var glassOpacity: Double { didSet { save(glassOpacity, "glassOpacity") } }
+    @Published var rotatesDisc: Bool { didSet { save(rotatesDisc, "rotatesDisc") } }
+    @Published var showsReadHead: Bool { didSet { save(showsReadHead, "showsReadHead") } }
+    @Published var lyricFontSize: Double { didSet { save(lyricFontSize, "lyricFontSize") } }
+    @Published var scrollsLyrics: Bool { didSet { save(scrollsLyrics, "scrollsLyrics") } }
+    @Published var rpm: Double { didSet { save(rpm, "rpm") } }
+    @Published var visualizer: Bool { didSet { save(visualizer, "visualizer") } }
+    @Published var leftPane: LeftPane { didSet { save(leftPane.rawValue, "leftPane") } }
+    @Published var pressingSelection: PressingSelection { didSet { save(pressingSelection.rawValue, "pressingSelection") } }
+    @Published var usesPressingCache: Bool { didSet { save(usesPressingCache, "usesPressingCache") } }
+    @Published var pressingCacheLimitMB: Int { didSet { save(pressingCacheLimitMB, "pressingCacheLimitMB") } }
+    @Published var catalog: CatalogProvider { didSet { save(catalog.rawValue, "catalog") } }
+    @Published var musicBrainzURL: String { didSet { save(musicBrainzURL, "musicBrainzURL") } }
+    @Published var artworkURL: String { didSet { save(artworkURL, "artworkURL") } }
+    @Published var lyricsEnabled: Bool { didSet { save(lyricsEnabled, "lyricsEnabled") } }
+    @Published var lyricsURL: String { didSet { save(lyricsURL, "lyricsURL") } }
+    @Published var volume: Double { didSet { save(volume, "volume") } }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

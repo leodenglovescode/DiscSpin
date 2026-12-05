@@ -1,6 +1,5 @@
 import AVFoundation
 import Foundation
-import os
 
 private struct AudioChunk: @unchecked Sendable {
     // The reader relinquishes this PCM buffer after filling it.
@@ -222,18 +221,25 @@ final class CDPlayback {
     }
 }
 
-private final class SpectrumMeter: Sendable {
+private final class SpectrumMeter: @unchecked Sendable {
     private static let count = 26
     private static let window: [Float] = (0..<1024).map { index in
         Float(0.5 - 0.5 * cos(2 * Double.pi * Double(index) / 1023))
     }
-    private let state = OSAllocatedUnfairLock(initialState: [Float](repeating: 0, count: count))
+    private let lock = NSLock()
+    private var state = [Float](repeating: 0, count: count)
 
-    var values: [Float] { state.withLock { $0 } }
+    var values: [Float] {
+        lock.lock()
+        defer { lock.unlock() }
+        return state
+    }
     var tap: AVAudioNodeTapBlock { { [self] buffer, _ in analyze(buffer) } }
 
     func clear() {
-        state.withLock { values in values = Array(repeating: 0, count: Self.count) }
+        lock.lock()
+        defer { lock.unlock() }
+        state = Array(repeating: 0, count: Self.count)
     }
 
     func analyze(_ buffer: AVAudioPCMBuffer) {
@@ -257,10 +263,10 @@ private final class SpectrumMeter: Sendable {
             let energy = previous * previous + older * older - coefficient * previous * older
             magnitudes[band] = min(1, log1p(0.3 * sqrt(max(0, energy))) / 3)
         }
-        state.withLock { [magnitudes] values in
-            for band in values.indices {
-                values[band] = max(magnitudes[band], values[band] * 0.78)
-            }
+        lock.lock()
+        defer { lock.unlock() }
+        for band in state.indices {
+            state[band] = max(magnitudes[band], state[band] * 0.78)
         }
     }
 }

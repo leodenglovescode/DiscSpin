@@ -15,8 +15,16 @@ fi
 
 mkdir -p "$PWD/.build/module-cache"
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
-xcrun swift build -c "$configuration" "$@"
-binary_dir=$(xcrun swift build -c "$configuration" --show-bin-path "$@")
+build_binary() {
+    architecture=$1
+    target=$2
+    shift 2
+    set -- --scratch-path "$PWD/.build/app-$architecture" --triple "$target" \
+        -Xswiftc -target -Xswiftc "$target" -Xlinker -rpath -Xlinker @executable_path/../Frameworks "$@"
+    xcrun swift build -c "$configuration" "$@" >&2
+    xcrun swift build -c "$configuration" --show-bin-path "$@"
+}
+
 app="$PWD/dist/DiscSpin.app"
 mkdir -p "$PWD/dist"
 stage=$(mktemp -d "$PWD/dist/.discspin.XXXXXX")
@@ -29,16 +37,40 @@ cleanup() {
 trap cleanup EXIT
 staged_app="$stage/DiscSpin.app"
 mkdir -p "$staged_app/Contents/MacOS" "$staged_app/Contents/Resources"
-install -m 755 "$binary_dir/DiscSpin" "$staged_app/Contents/MacOS/DiscSpin"
+executable="$staged_app/Contents/MacOS/DiscSpin"
+if [ "${DISCSPIN_UNIVERSAL:-0}" = 1 ]; then
+    arm_dir=$(build_binary arm64 arm64-apple-macosx11.0 "$@")
+    intel_dir=$(build_binary x86_64 x86_64-apple-macosx10.15 "$@")
+    xcrun lipo -create "$arm_dir/DiscSpin" "$intel_dir/DiscSpin" -output "$executable"
+    chmod 755 "$executable"
+else
+    architecture=$(uname -m)
+    case "$architecture" in
+        arm64) target=arm64-apple-macosx11.0 ;;
+        x86_64) target=x86_64-apple-macosx10.15 ;;
+        *) echo "Unsupported architecture: $architecture" >&2; exit 1 ;;
+    esac
+    binary_dir=$(build_binary "$architecture" "$target" "$@")
+    install -m 755 "$binary_dir/DiscSpin" "$executable"
+fi
 install -m 644 Resources/Info.plist "$staged_app/Contents/Info.plist"
 install -m 644 Resources/AppIcon.icns "$staged_app/Contents/Resources/AppIcon.icns"
 
+# Catalina and Big Sur use the Swift Concurrency runtime shipped in the Xcode toolchain.
+swift_bin=$(dirname "$(xcrun --find swiftc)")
+frameworks="$staged_app/Contents/Frameworks"
+mkdir -p "$frameworks"
+runtime="$frameworks/libswift_Concurrency.dylib"
+install -m 755 "$swift_bin/../lib/swift-5.5/macosx/libswift_Concurrency.dylib" "$runtime"
+
 if [ -n "${DISCSPIN_DEVELOPER_ID:-}" ]; then
+    codesign --force --timestamp --sign "$DISCSPIN_DEVELOPER_ID" "$runtime"
     codesign --force --options runtime --timestamp --sign "$DISCSPIN_DEVELOPER_ID" "$staged_app"
 else
+    codesign --force --sign - "$runtime"
     codesign --force --sign - "$staged_app"
 fi
-codesign --verify --strict "$staged_app"
+codesign --verify --deep --strict "$staged_app"
 
 if [ -e "$app" ]; then mv "$app" "$stage/previous.app"; fi
 mv "$staged_app" "$app"

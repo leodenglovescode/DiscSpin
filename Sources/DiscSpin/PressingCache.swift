@@ -30,19 +30,20 @@ actor PressingCache {
 
     private let directory: URL
 
-    init(directory: URL = URL.cachesDirectory.appending(path: "DiscSpin/Pressings", directoryHint: .isDirectory)) {
+    init(directory: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+         .appendingPathComponent("DiscSpin/Pressings", isDirectory: true)) {
         self.directory = directory
     }
 
     func load(_ key: Key) -> Entry? {
         guard !Task.isCancelled, let entry = read(key) else { return nil }
-        let file = directory.appending(path: key.filename)
+        let file = directory.appendingPathComponent(key.filename)
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
         return entry
     }
 
     private func read(_ key: Key) -> Entry? {
-        let file = directory.appending(path: key.filename)
+        let file = directory.appendingPathComponent(key.filename)
         guard let data = try? Data(contentsOf: file),
               let entry = try? JSONDecoder().decode(Entry.self, from: data),
               entry.toc == key.toc, entry.catalogServer == key.server,
@@ -62,7 +63,7 @@ actor PressingCache {
             return
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let file = directory.appending(path: key.filename)
+        let file = directory.appendingPathComponent(key.filename)
         try data.write(to: file, options: .atomic)
         try trim(to: limit, keeping: file)
     }

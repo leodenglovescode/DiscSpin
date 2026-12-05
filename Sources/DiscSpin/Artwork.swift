@@ -11,7 +11,7 @@ actor ArtworkStore {
             for (index, url) in sources.enumerated() {
                 group.addTask {
                     do {
-                        if index > 0 { try await Task.sleep(for: .milliseconds(300 * index)) }
+                        if index > 0 { try await Task.sleep(nanoseconds: 300_000_000 * UInt64(index)) }
                         guard let data = try await Service.fetch(url, accept: "image/*"), Self.isImage(data)
                         else { return nil }
                         return data

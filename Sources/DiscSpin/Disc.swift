@@ -66,7 +66,7 @@ struct CDMount: Hashable, Sendable {
     private func readTOC(trackNumbers: [Int]) -> DiscTOC? {
         let name = URL(fileURLWithPath: device).lastPathComponent
         let bsdName = name.hasPrefix("rdisk") ? String(name.dropFirst()) : name
-        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOBSDNameMatching(kIOMainPortDefault, 0, bsdName))
+        let service = IOServiceGetMatchingService(0, IOBSDNameMatching(0, 0, bsdName))
         if service != 0 {
             defer { IOObjectRelease(service) }
             let options = IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)

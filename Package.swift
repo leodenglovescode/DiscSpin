@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "DiscSpin",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v10_15)],
     targets: [
         .executableTarget(name: "DiscSpin"),
         .testTarget(name: "DiscSpinTests", dependencies: ["DiscSpin"])

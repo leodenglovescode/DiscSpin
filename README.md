@@ -2,7 +2,9 @@
 
 # DiscSpin
 
-DiscSpin plays physical audio CDs on macOS 26 Tahoe and later. It uses SwiftUI, Apple’s Liquid Glass, and AVFoundation. No Homebrew packages or import step are required.
+DiscSpin plays physical audio CDs on macOS Catalina 10.15 and later. It uses a native classic player on earlier versions of macOS and Liquid Glass on macOS 26 and later. No Homebrew packages or import step are required for playback.
+
+[Download DiscSpin from GitHub Releases](https://github.com/leodenglovescode/DiscSpin/releases/latest). Open the DMG and drag DiscSpin into Applications.
 
 ## Screenshots
 
@@ -37,9 +39,20 @@ DISCSPIN_DEVELOPER_ID="Developer ID Application: Your Name (TEAMID)" ./build-app
 
 macOS asks for removable-volume access the first time DiscSpin reads a mounted audio CD. Release builds signed with the same Developer ID identity and bundle identifier let macOS recognize the app across updates. Ad hoc development builds can prompt again after changes.
 
+## Build the installer
+
+Install [dmgbuild](https://dmgbuild.readthedocs.io/) in your build environment. Build the universal app, then package it with the Finder background and Applications shortcut:
+
+```sh
+DISCSPIN_UNIVERSAL=1 ./build-app.sh release
+./build-dmg.sh
+```
+
+The disk image and its SHA-256 checksum are written to `dist/`.
+
 ## Play a CD
 
-Connect a compatible optical drive and insert a music CD. DiscSpin plays the first track by default as soon as macOS mounts the audio CD. In **DiscSpin → Settings → Playback**, turn off autoplay to load the disc without starting playback. DiscSpin continues watching for CDs while the app is running. To launch it on insertion after quitting, select DiscSpin under **System Settings → CDs & DVDs → When you insert a music CD**. macOS shows that settings pane when it recognizes an optical drive.
+Connect a compatible optical drive and insert a music CD. DiscSpin plays the first track by default as soon as macOS mounts the audio CD. In **DiscSpin → Settings → Playback**, turn off autoplay to load the disc without starting playback. DiscSpin continues watching for CDs while the app is running. To launch it on insertion after quitting, select DiscSpin under **System Settings → CDs & DVDs → When you insert a music CD**. macOS shows that pane when it recognizes an optical drive. On Catalina, CDs & DVDs is in System Preferences.
 
 The toolbar’s disc menu lets you eject, select another mounted CD, refresh the album match, or choose a different release when MusicBrainz returns several. On the right, switch between **Tracklist** and **Lyrics**. Clicking a timed lyric seeks to that line. On the left, choose the spinning CD, a static cover, or the spectrum visualizer once revealed in **Settings → Appearance**. Appearance settings also control rotation, rotation speed, the optical reading head, and the window’s glass opacity. The reading head is off by default. You can adjust the lyrics font size and turn off auto-scroll for timed lyrics there.
 
@@ -56,3 +69,5 @@ DiscSpin currently uses the audio-CD volume mounted by macOS (`cddafs`). It has 
 ## Pressing and artwork cache
 
 DiscSpin remembers the selected pressing, metadata, and cover for each disc table of contents. A remembered pressing is reused on reinsertion, including in **Ask me** mode. Choose **Refresh Album Match** to look up the disc again. In **Settings → Cache**, turn caching off or set the maximum size. The default is 1 GB (1,000 MB), with least recently used entries removed first. DiscSpin stores the entries as JSON in `~/Library/Caches/DiscSpin/Pressings`.
+
+<!-- Installer background created with built-in imagegen. Prompt: Original design background for DiscSpin’s macOS drag-and-drop disk image installer, landscape 16:10. Flat restrained design with deep charcoal and ink-blue gradient illuminated by one clean abstract pair of silvery, indigo and mint diffracted arcs on the far right near the lower edge, suggesting the rim of an optical disc from outside the frame. Fine subtle grain only. Leave the upper left and center quiet, smoothly dark and clear for text and two native Finder icons. No words, numerals, logos, icons, arrow, UI, mockup or operating-system version. Contemporary minimalist graphic design, not photorealistic packaging. -->

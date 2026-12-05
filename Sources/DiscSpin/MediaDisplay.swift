@@ -1,15 +1,14 @@
 import SwiftUI
 
+@available(macOS 26.0, *)
 struct MediaDisplay: View {
-    let player: Player
+    @ObservedObject var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
             let pane = player.preferences.visiblePane
-            let side = pane == .disc
-                ? min(proxy.size.width, proxy.size.height) * 0.86
-                : max(0, min(proxy.size.width - 64, proxy.size.height - 34, 400))
+            let side = min(proxy.size.width, proxy.size.height) * 0.86
             Group {
                 switch pane {
                 case .disc:
@@ -56,6 +55,7 @@ struct MediaDisplay: View {
     }
 }
 
+@available(macOS 26.0, *)
 private struct CompactDisc: View {
     let artwork: NSImage?
 
@@ -108,6 +108,7 @@ private struct CompactDisc: View {
     }
 }
 
+@available(macOS 26.0, *)
 private struct OpticalHead: View {
     let progress: Double
 
@@ -152,6 +153,7 @@ private struct OpticalHead: View {
     }
 }
 
+@available(macOS 26.0, *)
 private struct DiscSurface: Shape {
     func path(in rect: CGRect) -> Path {
         let hole = rect.width * 0.097
@@ -161,6 +163,7 @@ private struct DiscSurface: Shape {
     }
 }
 
+@available(macOS 26.0, *)
 private struct SpectrumView: View {
     let levels: [Float]
 

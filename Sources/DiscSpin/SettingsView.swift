@@ -1,7 +1,8 @@
 import SwiftUI
 
+@available(macOS 26.0, *)
 struct SettingsView: View {
-    let preferences: Preferences
+    @ObservedObject var preferences: Preferences
 
     var body: some View {
         TabView {
@@ -22,10 +23,9 @@ struct SettingsView: View {
     }
 
     private var playback: some View {
-        @Bindable var prefs = preferences
-        return Form {
+        Form {
             Section("Audio CDs") {
-                Toggle("Play automatically when a CD is inserted", isOn: $prefs.autoplay)
+                Toggle("Play automatically when a CD is inserted", isOn: $preferences.autoplay)
                 Text("DiscSpin detects CDs while it’s running. To open DiscSpin when it’s closed, choose it under System Settings › CDs & DVDs.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -35,7 +35,7 @@ struct SettingsView: View {
     }
 
     private var appearance: some View {
-        @Bindable var prefs = preferences
+        let prefs = preferences
         return Form {
             Section("Player") {
                 Picker("Left panel", selection: Binding(get: { prefs.visiblePane }, set: { prefs.leftPane = $0 })) {
@@ -45,7 +45,7 @@ struct SettingsView: View {
                 }
                 LabeledContent("Glass opacity") {
                     HStack(spacing: 10) {
-                        Slider(value: $prefs.glassOpacity, in: 0...1) { Text("Glass opacity") }
+                        Slider(value: $preferences.glassOpacity, in: 0...1) { Text("Glass opacity") }
                             .labelsHidden()
                         Text(prefs.glassOpacity, format: .percent.precision(.fractionLength(0)))
                             .monospacedDigit()
@@ -54,10 +54,10 @@ struct SettingsView: View {
                     }
                     .accessibilityElement(children: .contain)
                 }
-                Toggle("Rotate the CD", isOn: $prefs.rotatesDisc)
+                Toggle("Rotate the CD", isOn: $preferences.rotatesDisc)
                 LabeledContent("CD rotation speed") {
                     HStack(spacing: 10) {
-                        Slider(value: $prefs.rpm, in: 1...60) { Text("CD rotation speed") }
+                        Slider(value: $preferences.rpm, in: 1...60) { Text("CD rotation speed") }
                             .labelsHidden()
                         Text("\(Int(prefs.rpm.rounded())) RPM")
                             .monospacedDigit()
@@ -67,12 +67,12 @@ struct SettingsView: View {
                     .accessibilityElement(children: .contain)
                 }
                 .disabled(!prefs.rotatesDisc)
-                Toggle("Show optical reading head", isOn: $prefs.showsReadHead)
+                Toggle("Show optical reading head", isOn: $preferences.showsReadHead)
             }
             Section("Lyrics") {
                 LabeledContent("Font size") {
                     HStack(spacing: 10) {
-                        Slider(value: $prefs.lyricFontSize, in: 14...38, step: 1) { Text("Lyrics font size") }
+                        Slider(value: $preferences.lyricFontSize, in: 14...38, step: 1) { Text("Lyrics font size") }
                             .labelsHidden()
                         Text("\(Int(prefs.lyricFontSize)) pt")
                             .monospacedDigit()
@@ -80,10 +80,10 @@ struct SettingsView: View {
                     }
                     .accessibilityElement(children: .contain)
                 }
-                Toggle("Auto-scroll timed lyrics", isOn: $prefs.scrollsLyrics)
+                Toggle("Auto-scroll timed lyrics", isOn: $preferences.scrollsLyrics)
             }
             Section {
-                Toggle("Reveal the visualizer", isOn: $prefs.visualizer)
+                Toggle("Reveal the visualizer", isOn: $preferences.visualizer)
                 Text("Adds the visualizer to the left-panel menu.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -93,29 +93,29 @@ struct SettingsView: View {
     }
 
     private var providers: some View {
-        @Bindable var prefs = preferences
+        let prefs = preferences
         return Form {
             Section("Album and track metadata") {
-                Picker("Provider", selection: $prefs.catalog) {
+                Picker("Provider", selection: $preferences.catalog) {
                     ForEach(CatalogProvider.allCases) { provider in
                         Text(provider.rawValue).tag(provider)
                     }
                 }
-                Picker("Pressing selection", selection: $prefs.pressingSelection) {
+                Picker("Pressing selection", selection: $preferences.pressingSelection) {
                     ForEach(PressingSelection.allCases) { mode in
                         Text(mode.rawValue).tag(mode)
                     }
                 }
                 .disabled(prefs.catalog == .off)
                 if prefs.catalog == .custom {
-                    server("MusicBrainz server", text: $prefs.musicBrainzURL, example: ServiceDefaults.musicBrainz)
+                    server("MusicBrainz server", text: $preferences.musicBrainzURL, example: ServiceDefaults.musicBrainz)
                 }
-                server("Cover Art Archive server", text: $prefs.artworkURL, example: ServiceDefaults.artwork)
+                server("Cover Art Archive server", text: $preferences.artworkURL, example: ServiceDefaults.artwork)
                     .disabled(prefs.catalog == .off)
             }
             Section("Lyrics") {
-                Toggle("Fetch lyrics from LRCLIB", isOn: $prefs.lyricsEnabled)
-                server("LRCLIB server", text: $prefs.lyricsURL, example: ServiceDefaults.lyrics)
+                Toggle("Fetch lyrics from LRCLIB", isOn: $preferences.lyricsEnabled)
+                server("LRCLIB server", text: $preferences.lyricsURL, example: ServiceDefaults.lyrics)
                     .disabled(!prefs.lyricsEnabled)
             }
         }
@@ -123,10 +123,10 @@ struct SettingsView: View {
     }
 
     private var cacheSettings: some View {
-        @Bindable var prefs = preferences
+        let prefs = preferences
         return Form {
             Section("Pressing and artwork cache") {
-                Toggle("Remember selected pressings and artwork", isOn: $prefs.usesPressingCache)
+                Toggle("Remember selected pressings and artwork", isOn: $preferences.usesPressingCache)
                 LabeledContent("Maximum size") {
                     TextField("Maximum cache size", value: Binding(
                         get: { prefs.pressingCacheLimitMB },
