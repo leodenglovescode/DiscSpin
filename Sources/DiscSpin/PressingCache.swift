@@ -18,6 +18,13 @@ actor PressingCache {
     struct Cover: Codable, Sendable {
         let server: String
         let data: Data
+        let publicURL: URL?
+
+        init(server: String, data: Data, publicURL: URL? = nil) {
+            self.server = server
+            self.data = data
+            self.publicURL = publicURL
+        }
     }
 
     struct Entry: Codable, Sendable {

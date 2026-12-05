@@ -444,6 +444,10 @@ private struct ClassicSettingsView: View {
                 Slider(value: $preferences.glassOpacity, in: 0...1) { Text("Background opacity") }
 
                 Divider()
+                Text("Discord").font(.headline)
+                DiscordPresenceSettings(preferences: preferences)
+
+                Divider()
                 Text("Lyrics").font(.headline)
                 Toggle("Auto-scroll timed lyrics", isOn: $preferences.scrollsLyrics)
                 Slider(value: $preferences.lyricFontSize, in: 14...38, step: 1) { Text("Lyrics font size") }

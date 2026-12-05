@@ -25,6 +25,7 @@ final class Preferences: ObservableObject {
     var changed: (() -> Void)?
 
     @Published var autoplay: Bool { didSet { save(autoplay, "autoplay") } }
+    @Published var discordPresence: Bool { didSet { save(discordPresence, "discordPresence") } }
     @Published var glassOpacity: Double { didSet { save(glassOpacity, "glassOpacity") } }
     @Published var rotatesDisc: Bool { didSet { save(rotatesDisc, "rotatesDisc") } }
     @Published var showsReadHead: Bool { didSet { save(showsReadHead, "showsReadHead") } }
@@ -47,6 +48,7 @@ final class Preferences: ObservableObject {
         self.defaults = defaults
         defaults.register(defaults: [
             "autoplay": true, "glassOpacity": 0.28, "rpm": 12.0, "visualizer": false,
+            "discordPresence": false,
             "rotatesDisc": true, "showsReadHead": false, "lyricFontSize": 22.0, "scrollsLyrics": true,
             "leftPane": LeftPane.disc.rawValue, "catalog": CatalogProvider.musicBrainz.rawValue, "pressingSelection": PressingSelection.automatic.rawValue,
             "usesPressingCache": true, "pressingCacheLimitMB": 1000,
@@ -54,6 +56,7 @@ final class Preferences: ObservableObject {
             "lyricsEnabled": true, "lyricsURL": ServiceDefaults.lyrics, "volume": 0.85
         ])
         autoplay = defaults.bool(forKey: "autoplay")
+        discordPresence = defaults.bool(forKey: "discordPresence")
         glassOpacity = defaults.double(forKey: "glassOpacity")
         rotatesDisc = defaults.bool(forKey: "rotatesDisc")
         showsReadHead = defaults.bool(forKey: "showsReadHead")

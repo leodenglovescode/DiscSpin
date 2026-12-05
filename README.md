@@ -56,6 +56,12 @@ Connect a compatible optical drive and insert a music CD. DiscSpin plays the fir
 
 The toolbar’s disc menu lets you eject, select another mounted CD, refresh the album match, or choose a different release when MusicBrainz returns several. On the right, switch between **Tracklist** and **Lyrics**. Clicking a timed lyric seeks to that line. On the left, choose the spinning CD, a static cover, or the spectrum visualizer once revealed in **Settings → Appearance**. Appearance settings also control rotation, rotation speed, the optical reading head, and the window’s glass opacity. The reading head is off by default. You can adjust the lyrics font size and turn off auto-scroll for timed lyrics there.
 
+## Discord Rich Presence
+
+In **DiscSpin → Settings → Playback** (the **Discord** section in classic Settings), enable **Show what I’m listening to on Discord**. It’s off by default. With Discord desktop open and its activity sharing enabled, DiscSpin sends the current track, artist, album, elapsed and total playback timing, and available artwork from the public Cover Art Archive. Pausing, ejecting the disc, or turning off the setting clears the activity.
+
+Official releases include DiscSpin’s Discord Application ID. To enable Discord Rich Presence in a build from source, set `DISCSPIN_DISCORD_APPLICATION_ID` to your application’s public ID when running `./build-app.sh`.
+
 ## Providers
 
 - **MusicBrainz** looks for an exact Disc ID first, then compares track layouts for pressings without an exact entry. In **Settings → Providers → Pressing selection**, choose **Automatic** to use the closest match or **Ask me** to choose among ambiguous or approximate matches. If there’s no match, playback uses the names supplied by macOS.

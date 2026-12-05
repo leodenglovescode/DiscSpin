@@ -30,6 +30,9 @@ struct SettingsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+            Section("Discord") {
+                DiscordPresenceSettings(preferences: preferences)
+            }
         }
         .formStyle(.grouped)
     }
@@ -157,6 +160,24 @@ struct SettingsView: View {
                 .labelStyle(.iconOnly)
                 .help("Reset \(label) to its default")
                 .disabled(text.wrappedValue == example)
+        }
+    }
+}
+
+struct DiscordPresenceSettings: View {
+    @ObservedObject var preferences: Preferences
+
+    var body: some View {
+        Toggle("Show what I’m listening to on Discord", isOn: $preferences.discordPresence)
+            .disabled(DiscordPresence.applicationID == nil)
+        if DiscordPresence.applicationID == nil {
+            Text("This build has no Discord Application ID.")
+                .font(.callout)
+                .foregroundColor(.secondary)
+        } else if preferences.discordPresence {
+            Text("Shares the current track, artist, album, and available public cover art while playing.")
+                .font(.callout)
+                .foregroundColor(.secondary)
         }
     }
 }

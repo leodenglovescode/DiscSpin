@@ -54,6 +54,13 @@ else
     install -m 755 "$binary_dir/DiscSpin" "$executable"
 fi
 install -m 644 Resources/Info.plist "$staged_app/Contents/Info.plist"
+if [ -n "${DISCSPIN_DISCORD_APPLICATION_ID:-}" ]; then
+    case "$DISCSPIN_DISCORD_APPLICATION_ID" in
+        *[!0-9]*) echo "Discord Application ID must contain only digits." >&2; exit 2 ;;
+    esac
+    /usr/libexec/PlistBuddy -c "Add :DiscordApplicationID string $DISCSPIN_DISCORD_APPLICATION_ID" \
+        "$staged_app/Contents/Info.plist"
+fi
 install -m 644 Resources/AppIcon.icns "$staged_app/Contents/Resources/AppIcon.icns"
 
 # Catalina and Big Sur use the Swift Concurrency runtime shipped in the Xcode toolchain.

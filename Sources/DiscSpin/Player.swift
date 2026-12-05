@@ -12,6 +12,7 @@ final class Player: ObservableObject {
 
     let preferences: Preferences
     private let audio = CDPlayback()
+    private let discord = DiscordPresence()
     private let musicBrainz = MusicBrainz()
     private let artworkStore = ArtworkStore()
     private let pressingCache = PressingCache()
@@ -37,11 +38,15 @@ final class Player: ObservableObject {
     private var lyricsCache: [URL: Lyrics] = [:]
     private var ending = false
     private var ejecting = false
+    private var discordActivity: DiscordActivity?
+    private var discordTimingPending = false
 
     @Published private(set) var disc: AudioDisc?
     @Published private(set) var mounts: [CDMount] = []
     @Published private(set) var albums: [Album] = []
-    @Published private(set) var album: Album?
+    @Published private(set) var album: Album? {
+        didSet { updateDiscordPresence(preserveTiming: true) }
+    }
     @Published private(set) var artwork: NSImage?
     @Published private(set) var artworkUnavailable = false
     @Published private(set) var currentIndex = 0
@@ -163,6 +168,7 @@ final class Player: ObservableObject {
         sourceMessage = nil
         audio.load(tracks, index: index, playing: true)
         setPlaying(true)
+        updateDiscordPresence()
         updateLyrics()
     }
 
@@ -185,6 +191,7 @@ final class Player: ObservableObject {
         audio.load(tracks, index: currentIndex, at: target, playing: playing)
         ending = false
         elapsed = target
+        updateDiscordPresence()
     }
 
     func previous() {
@@ -233,8 +240,8 @@ final class Player: ObservableObject {
         choosingPressing = false
         metadataMessage = nil
         if album?.id != id {
-            album = match
             loadedCover = cover
+            album = match
             updateArtwork()
             updateLyrics()
         }
@@ -290,6 +297,7 @@ final class Player: ObservableObject {
         spinSpeed = preferences.rotatesDisc ? preferences.rpm : 0
         audio.volume = Float(preferences.volume)
         audio.measuresSpectrum = playing && preferences.visiblePane == .visualizer
+        updateDiscordPresence(preserveTiming: true)
         let enabled = preferences.usesPressingCache
         let limit = preferences.pressingCacheLimitBytes
         if enabled != cacheEnabled || limit != cacheLimit {
@@ -339,6 +347,31 @@ final class Player: ObservableObject {
         playing = value
         audio.measuresSpectrum = value && preferences.visiblePane == .visualizer
         if !value { spectrum = [] }
+        updateDiscordPresence()
+    }
+
+    private func updateDiscordPresence(preserveTiming: Bool = false) {
+        var activity: DiscordActivity?
+        if preferences.discordPresence, DiscordPresence.applicationID != nil, playing, track != nil, trackDuration.isFinite,
+           trackDuration > 0, elapsed.isFinite {
+            if audio.buffering {
+                discordTimingPending = true
+                return
+            }
+            let start = Int64(Date().timeIntervalSince1970 - elapsed)
+            let end = start + Int64(trackDuration.rounded())
+            let previous = preserveTiming && !discordTimingPending ? discordActivity : nil
+            let track = String(trackTitle(currentIndex).prefix(128))
+            let subtitle = DiscordActivity.subtitle(artist: trackArtist(currentIndex), album: title)
+            let cover = loadedCover.flatMap { $0.server == preferences.artworkURL ? $0.publicURL : nil }
+                .flatMap(ArtworkStore.publicCoverURL)
+            activity = DiscordActivity(track: track, subtitle: subtitle, cover: cover,
+                                       start: previous?.start ?? start, end: previous?.end ?? end)
+        }
+        discordTimingPending = false
+        guard activity != discordActivity else { return }
+        discordActivity = activity
+        discord.update(activity)
     }
 
     var discProgress: Double {
@@ -352,9 +385,12 @@ final class Player: ObservableObject {
 
     private func tick() {
         let state = audio.tick()
-        if buffering != audio.buffering { buffering = audio.buffering }
+        let bufferingChanged = buffering != audio.buffering
+        if bufferingChanged { buffering = audio.buffering }
+        if bufferingChanged && buffering { updateDiscordPresence() }
         guard playing, let state else { return }
-        if state.index != currentIndex {
+        let advanced = state.index != currentIndex
+        if advanced {
             currentIndex = state.index
             updateLyrics()
         }
@@ -367,6 +403,10 @@ final class Player: ObservableObject {
         } else if preferences.visiblePane == .visualizer {
             spectrum = audio.spectrum
         }
+        if !state.ended && preferences.discordPresence && DiscordPresence.applicationID != nil
+            && (advanced || discordTimingPending || discordActivity == nil) {
+            updateDiscordPresence()
+        }
     }
 
     private func updateMetadata(useCache: Bool = true) {
@@ -377,8 +417,8 @@ final class Player: ObservableObject {
         metadataTask?.cancel()
         choosingPressing = false
         albums = []
-        album = nil
         loadedCover = nil
+        album = nil
         metadataMessage = nil
         updateArtwork()
         updateLyrics()
@@ -422,7 +462,9 @@ final class Player: ObservableObject {
 
     private func updateArtwork() {
         let server = preferences.artworkURL
-        let key = album.map { "\($0.id)|\(server)" }
+        let needsPublicURL = preferences.discordPresence && DiscordPresence.applicationID != nil
+            && URL(string: server).flatMap(ArtworkStore.publicCoverURL) != nil
+        let key = album.map { "\($0.id)|\(server)|\(needsPublicURL)" }
         guard key != artworkKey else { return }
         artworkKey = key
         artworkTask?.cancel()
@@ -431,21 +473,23 @@ final class Player: ObservableObject {
         guard let album, !server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if let cover = loadedCover, cover.server == server, let image = NSImage(data: cover.data) {
             artwork = image
-            return
+            if !needsPublicURL || cover.publicURL != nil { return }
+        } else {
+            loadedCover = nil
         }
-        loadedCover = nil
         let alternatives = albums.filter {
             album.releaseGroup != nil && $0.releaseGroup == album.releaseGroup && $0.id != album.id
         }.map(\.id)
         artworkTask = Task {
-            let data = try? await artworkStore.cover(server: server, album: album, alternatives: alternatives)
+            let cover = try? await artworkStore.cover(server: server, album: album, alternatives: alternatives)
             guard !Task.isCancelled else { return }
-            artwork = data.flatMap(NSImage.init(data:))
-            artworkUnavailable = artwork == nil
-            if let data, artwork != nil {
-                loadedCover = PressingCache.Cover(server: server, data: data)
+            if let cover, let image = NSImage(data: cover.data) {
+                artwork = image
+                loadedCover = cover
+                updateDiscordPresence(preserveTiming: true)
                 rememberPressing()
             }
+            artworkUnavailable = artwork == nil
         }
     }
 
