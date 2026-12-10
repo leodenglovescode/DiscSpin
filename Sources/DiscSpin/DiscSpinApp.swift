@@ -44,7 +44,7 @@ struct DiscSpinApp: App {
         }
 
         Settings {
-            SettingsView(preferences: player.preferences)
+            SettingsView(preferences: player.preferences, playbackAPI: player.playbackAPI)
         }
     }
 }

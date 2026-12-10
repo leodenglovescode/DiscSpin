@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import Security
 
 enum LeftPane: String, CaseIterable, Identifiable {
     case disc = "Spinning CD"
@@ -26,6 +27,8 @@ final class Preferences: ObservableObject {
 
     @Published var autoplay: Bool { didSet { save(autoplay, "autoplay") } }
     @Published var discordPresence: Bool { didSet { save(discordPresence, "discordPresence") } }
+    @Published var playbackAPIEnabled: Bool { didSet { save(playbackAPIEnabled, "playbackAPIEnabled") } }
+    @Published private(set) var playbackAPIToken: String?
     @Published var glassOpacity: Double { didSet { save(glassOpacity, "glassOpacity") } }
     @Published var rotatesDisc: Bool { didSet { save(rotatesDisc, "rotatesDisc") } }
     @Published var showsReadHead: Bool { didSet { save(showsReadHead, "showsReadHead") } }
@@ -50,6 +53,7 @@ final class Preferences: ObservableObject {
         defaults.register(defaults: [
             "autoplay": true, "glassOpacity": 0.28, "rpm": 12.0, "visualizer": false,
             "discordPresence": false,
+            "playbackAPIEnabled": false,
             "rotatesDisc": true, "showsReadHead": false, "showsAudioQuality": true,
             "lyricFontSize": 22.0, "scrollsLyrics": true,
             "leftPane": LeftPane.disc.rawValue, "catalog": CatalogProvider.musicBrainz.rawValue, "pressingSelection": PressingSelection.automatic.rawValue,
@@ -59,6 +63,8 @@ final class Preferences: ObservableObject {
         ])
         autoplay = defaults.bool(forKey: "autoplay")
         discordPresence = defaults.bool(forKey: "discordPresence")
+        playbackAPIEnabled = defaults.bool(forKey: "playbackAPIEnabled")
+        playbackAPIToken = defaults.string(forKey: "playbackAPIToken")
         glassOpacity = defaults.double(forKey: "glassOpacity")
         rotatesDisc = defaults.bool(forKey: "rotatesDisc")
         showsReadHead = defaults.bool(forKey: "showsReadHead")
@@ -85,6 +91,27 @@ final class Preferences: ObservableObject {
 
     var visiblePane: LeftPane {
         leftPane == .visualizer && !visualizer ? .disc : leftPane
+    }
+
+    func preparePlaybackAPIToken() {
+        if playbackAPIToken == nil { generatePlaybackAPIToken() }
+    }
+
+    func regeneratePlaybackAPIToken() {
+        generatePlaybackAPIToken()
+        changed?()
+    }
+
+    private func generatePlaybackAPIToken() {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let status = bytes.withUnsafeMutableBytes { buffer in
+            guard let address = buffer.baseAddress else { return errSecParam }
+            return SecRandomCopyBytes(kSecRandomDefault, buffer.count, address)
+        }
+        guard status == errSecSuccess else { return }
+        let token = Data(bytes).base64EncodedString()
+        defaults.set(token, forKey: "playbackAPIToken")
+        playbackAPIToken = token
     }
 
     private func save(_ value: Any, _ key: String) {

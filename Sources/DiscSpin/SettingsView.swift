@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 
 @available(macOS 26.0, *)
 struct SettingsView: View {
     @ObservedObject var preferences: Preferences
+    let playbackAPI: PlaybackAPI
 
     var body: some View {
         TabView {
@@ -17,6 +19,14 @@ struct SettingsView: View {
             }
             Tab("Cache", systemImage: "internaldrive") {
                 cacheSettings
+            }
+            Tab("Playback API", systemImage: "point.3.connected.trianglepath.dotted") {
+                Form {
+                    Section("Local playback access") {
+                        PlaybackAPISettings(preferences: preferences, api: playbackAPI)
+                    }
+                }
+                .formStyle(.grouped)
             }
         }
         .frame(width: 570, height: 360)
@@ -180,5 +190,41 @@ struct DiscordPresenceSettings: View {
                 .font(.callout)
                 .foregroundColor(.secondary)
         }
+    }
+}
+
+struct PlaybackAPISettings: View {
+    @ObservedObject var preferences: Preferences
+    @ObservedObject var api: PlaybackAPI
+
+    var body: some View {
+        Toggle("Enable local playback API", isOn: $preferences.playbackAPIEnabled)
+        Text("Apps on this Mac can read playback information using a bearer token.")
+            .font(.callout)
+            .foregroundColor(.secondary)
+        if preferences.playbackAPIEnabled {
+            switch api.status {
+            case .ready:
+                Text(verbatim: PlaybackAPI.url)
+                    .font(.system(.caption, design: .monospaced))
+                HStack {
+                    Button("Copy endpoint") { copy(PlaybackAPI.url) }
+                    Button("Copy token") {
+                        if let token = preferences.playbackAPIToken { copy(token) }
+                    }
+                    Button("Regenerate token", action: preferences.regeneratePlaybackAPIToken)
+                }
+            case .failed:
+                Text("Couldn’t start the playback API. Check that port 32180 is free, then turn the API off and on.")
+                    .foregroundColor(.secondary)
+            case .off, .starting:
+                Text("Starting the playback API…").foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private func copy(_ value: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
     }
 }

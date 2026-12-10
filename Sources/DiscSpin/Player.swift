@@ -11,6 +11,7 @@ final class Player: ObservableObject {
     }
 
     let preferences: Preferences
+    let playbackAPI = PlaybackAPI()
     private let audio = CDPlayback()
     private let discord = DiscordPresence()
     private lazy var systemPlayback = SystemPlayback()
@@ -121,6 +122,7 @@ final class Player: ObservableObject {
             }
         }
         updateSystemPlayback()
+        configurePlaybackAPI()
     }
 
     func scanForAudioCDs() {
@@ -314,6 +316,7 @@ final class Player: ObservableObject {
     }
 
     private func settingsChanged() {
+        if clockTask != nil { configurePlaybackAPI() }
         let now = Date()
         spinAngle = angle(at: now).truncatingRemainder(dividingBy: 360)
         spinDate = now
@@ -346,6 +349,35 @@ final class Player: ObservableObject {
         }
         updateArtwork()
         updateLyrics()
+    }
+
+    private func configurePlaybackAPI() {
+        if preferences.playbackAPIEnabled { preferences.preparePlaybackAPIToken() }
+        playbackAPI.configure(enabled: preferences.playbackAPIEnabled, token: preferences.playbackAPIToken, player: self)
+    }
+
+    var playbackArtwork: Data? {
+        guard track != nil, artwork != nil else { return nil }
+        return loadedCover?.data
+    }
+
+    func playbackSnapshot() -> PlaybackSnapshot {
+        let state: PlaybackSnapshot.State
+        if track == nil {
+            state = loadingMount == nil ? .idle : .loading
+        } else if playing {
+            state = audio.buffering ? .buffering : .playing
+        } else {
+            state = ending || !audio.hasTrack ? .stopped : .paused
+        }
+        let item = track.map {
+            PlaybackSnapshot.Track(number: $0.number, title: trackTitle(currentIndex),
+                                   artist: trackArtist(currentIndex), album: title, durationSeconds: trackDuration)
+        }
+        return PlaybackSnapshot(state: state, track: item, positionSeconds: item == nil ? 0 : elapsed,
+                                playbackRate: state == .playing ? 1 : 0,
+                                sampledAtUnixSeconds: Date().timeIntervalSince1970,
+                                artworkPath: playbackArtwork == nil ? nil : PlaybackAPI.artworkPath)
     }
 
     private func applyPressingPreference() {

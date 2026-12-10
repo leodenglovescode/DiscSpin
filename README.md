@@ -66,6 +66,18 @@ In **DiscSpin → Settings → Playback** (the **Discord** section in classic Se
 
 Official releases include DiscSpin’s Discord Application ID. To enable Discord Rich Presence in a build from source, set `DISCSPIN_DISCORD_APPLICATION_ID` to your application’s public ID when running `./build-app.sh`.
 
+## Local playback API
+
+In **Settings → Playback API**, turn on **Enable local playback API** and copy the endpoint and bearer token. The API is off by default and listens on `127.0.0.1:32180` while DiscSpin is running. Use **Regenerate token** to revoke the previous token.
+
+```sh
+curl -H "Authorization: Bearer $DISCSPIN_TOKEN" http://127.0.0.1:32180/v1/playback
+```
+
+`GET /v1/playback` returns JSON with `state`, `positionSeconds`, `playbackRate`, and `sampledAtUnixSeconds`. The optional `track` object contains `number`, `title`, `album`, `durationSeconds`, and `artist` when known. The playback state is one of `idle`, `loading`, `stopped`, `paused`, `buffering`, or `playing`. Clients can advance the displayed position by the time since the sample multiplied by `playbackRate`, clamped to the track duration.
+
+When DiscSpin has a loaded cover, the snapshot includes `artworkPath`. Fetch that path on the same address using the same token to get the image bytes. Missing or incorrect tokens receive HTTP 401.
+
 ## Providers
 
 - **MusicBrainz** looks for an exact Disc ID first, then compares track layouts for pressings without an exact entry. In **Settings → Providers → Pressing selection**, choose **Automatic** to use the closest match or **Ask me** to choose among ambiguous or approximate matches. If there’s no match, playback uses the names supplied by macOS.

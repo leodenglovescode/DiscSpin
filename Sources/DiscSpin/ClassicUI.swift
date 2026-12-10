@@ -52,7 +52,7 @@ final class ClassicApplication: NSObject, NSApplicationDelegate {
     @objc private func showSettings() {
         if settings == nil {
             settings = makeWindow("DiscSpin Settings", width: 530, height: 490,
-                                  content: ClassicSettingsView(preferences: preferences))
+                                  content: ClassicSettingsView(preferences: preferences, playbackAPI: player.playbackAPI))
         }
         settings?.makeKeyAndOrderFront(nil)
     }
@@ -468,6 +468,7 @@ private struct ClassicLyrics: NSViewRepresentable {
 
 private struct ClassicSettingsView: View {
     @ObservedObject var preferences: Preferences
+    let playbackAPI: PlaybackAPI
 
     var body: some View {
         ScrollView {
@@ -485,6 +486,10 @@ private struct ClassicSettingsView: View {
                 Divider()
                 Text("Discord").font(.headline)
                 DiscordPresenceSettings(preferences: preferences)
+
+                Divider()
+                Text("Playback API").font(.headline)
+                PlaybackAPISettings(preferences: preferences, api: playbackAPI)
 
                 Divider()
                 Text("Lyrics").font(.headline)
