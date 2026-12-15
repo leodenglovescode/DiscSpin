@@ -35,7 +35,15 @@ struct DiscSpinApp: App {
                     .disabled(player.track == nil)
                 Button("Next Track") { player.next() }
                     .keyboardShortcut(.rightArrow, modifiers: .command)
-                    .disabled(player.currentIndex + 1 >= (player.disc?.tracks.count ?? 0))
+                    .disabled(!player.canAdvance)
+                Divider()
+                Toggle("Shuffle", isOn: Binding(get: { player.shufflesTracks },
+                                                 set: { player.preferences.shufflesTracks = $0 }))
+                Picker("Repeat", selection: Binding(get: { player.repeatMode }, set: { player.preferences.repeatMode = $0 })) {
+                    ForEach(RepeatMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
                 Divider()
                 Button("Eject Disc") { player.eject() }
                     .keyboardShortcut("e", modifiers: .command)

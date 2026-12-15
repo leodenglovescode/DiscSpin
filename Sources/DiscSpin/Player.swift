@@ -43,6 +43,8 @@ final class Player: ObservableObject {
     private var ejecting = false
     private var discordActivity: DiscordActivity?
     private var discordTimingPending = false
+    private var trackOccurrence = 0
+    @Published private var playbackOrder = PlaybackOrder()
 
     @Published private(set) var disc: AudioDisc?
     @Published private(set) var mounts: [CDMount] = []
@@ -108,6 +110,9 @@ final class Player: ObservableObject {
     }
 
     var track: DiscTrack? { disc?.tracks[safe: currentIndex] }
+    var shufflesTracks: Bool { playbackOrder.shuffled }
+    var repeatMode: RepeatMode { playbackOrder.repeatMode }
+    var canAdvance: Bool { playbackOrder.following(currentIndex, automatic: false) != nil }
     var title: String { album?.title ?? disc?.title ?? "DiscSpin" }
     var artist: String? { album?.artist }
     var canEject: Bool { mounted != nil && !ejecting }
@@ -187,14 +192,24 @@ final class Player: ObservableObject {
         mounted = mount
         self.disc = disc
         sourceMessage = nil
-        currentIndex = 0
+        playbackOrder = PlaybackOrder(count: disc.tracks.count, shuffled: preferences.shufflesTracks,
+                                      repeatMode: preferences.repeatMode)
+        currentIndex = playbackOrder.indices.first ?? 0
         trackDuration = track?.duration ?? 0
-        if preferences.autoplay { play(0) }
+        if preferences.autoplay { startTrack(currentIndex) }
         else { updateSystemPlayback() }
         updateMetadata()
     }
 
     func play(_ index: Int) {
+        guard let tracks = disc?.tracks, tracks.indices.contains(index) else { return }
+        if shufflesTracks && index != currentIndex {
+            playbackOrder = PlaybackOrder(count: tracks.count, shuffled: true, repeatMode: repeatMode, startingAt: index)
+        }
+        startTrack(index)
+    }
+
+    private func startTrack(_ index: Int) {
         guard let tracks = disc?.tracks, let track = tracks[safe: index] else { return }
         ending = false
         currentIndex = index
@@ -202,7 +217,8 @@ final class Player: ObservableObject {
         elapsed = 0
         trackDuration = track.duration
         sourceMessage = nil
-        audio.load(tracks, index: index, playing: true)
+        trackOccurrence = 0
+        audio.load(tracks, index: index, playing: true, order: playbackOrder)
         setPlaying(true)
         updateDiscRotation()
         updateSystemPlayback()
@@ -216,7 +232,7 @@ final class Player: ObservableObject {
             audio.pause()
             setPlaying(false)
         } else if ending || !audio.hasTrack {
-            play(currentIndex)
+            startTrack(currentIndex)
         } else {
             audio.resume()
             setPlaying(true)
@@ -226,7 +242,8 @@ final class Player: ObservableObject {
     func seek(_ time: TimeInterval) {
         guard let tracks = disc?.tracks else { return }
         let target = min(max(0, time), max(0, trackDuration - 0.05))
-        audio.load(tracks, index: currentIndex, at: target, playing: playing)
+        trackOccurrence = 0
+        audio.load(tracks, index: currentIndex, at: target, playing: playing, order: playbackOrder)
         ending = false
         elapsed = target
         updateDiscRotation()
@@ -245,13 +262,13 @@ final class Player: ObservableObject {
     }
 
     func previous() {
-        if elapsed > 3 || currentIndex == 0 { seek(0) }
-        else { play(currentIndex - 1) }
+        if elapsed <= 3, let index = playbackOrder.preceding(currentIndex) { startTrack(index) }
+        else { seek(0) }
     }
 
     func next() {
-        guard currentIndex + 1 < (disc?.tracks.count ?? 0) else { return }
-        play(currentIndex + 1)
+        guard let index = playbackOrder.following(currentIndex, automatic: false) else { return }
+        startTrack(index)
     }
 
     func eject() {
@@ -329,6 +346,7 @@ final class Player: ObservableObject {
     private func clearDisc() {
         mounted = nil
         disc = nil
+        playbackOrder = PlaybackOrder(shuffled: preferences.shufflesTracks, repeatMode: preferences.repeatMode)
         currentIndex = 0
         hdcd = .none
         elapsed = 0
@@ -346,6 +364,7 @@ final class Player: ObservableObject {
         if clockTask != nil { configurePlaybackAPI() }
         updateDiscRotation()
         audio.volume = Float(preferences.volume)
+        updatePlaybackOrder()
         if audio.decodesHDCD != preferences.decodesHDCD {
             audio.decodesHDCD = preferences.decodesHDCD
             if audio.hasTrack {
@@ -382,6 +401,19 @@ final class Player: ObservableObject {
         }
         updateArtwork()
         updateLyrics()
+    }
+
+    private func updatePlaybackOrder() {
+        let shuffleChanged = shufflesTracks != preferences.shufflesTracks
+        guard shuffleChanged || repeatMode != preferences.repeatMode else { return }
+        if shuffleChanged {
+            playbackOrder = PlaybackOrder(count: disc?.tracks.count ?? 0, shuffled: preferences.shufflesTracks,
+                                          repeatMode: preferences.repeatMode, startingAt: currentIndex)
+        } else {
+            playbackOrder.repeatMode = preferences.repeatMode
+        }
+        if audio.hasTrack && !audio.changeOrder(playbackOrder) { seek(elapsed) }
+        updateSystemPlayback()
     }
 
     private func configurePlaybackAPI() {
@@ -458,7 +490,7 @@ final class Player: ObservableObject {
             duration: trackDuration, position: elapsed,
             state: playing ? .playing : (ending || !audio.hasTrack ? .stopped : .paused),
             advancing: playing && !audio.buffering,
-            hasNext: currentIndex + 1 < (disc?.tracks.count ?? 0)
+            hasNext: canAdvance
         ))
     }
 
@@ -504,8 +536,9 @@ final class Player: ObservableObject {
         guard let state else { return }
         if hdcd != state.hdcd { hdcd = state.hdcd }
         guard playing else { return }
-        let advanced = state.index != currentIndex
-        if advanced {
+        let advanced = state.occurrence != trackOccurrence
+        trackOccurrence = state.occurrence
+        if state.index != currentIndex {
             currentIndex = state.index
             updateLyrics()
         }

@@ -74,6 +74,7 @@ final class CDPlayback {
 
     private struct Boundary {
         let index: Int
+        let occurrence: Int
         let sample: AVAudioFramePosition
         let offset: TimeInterval
         let duration: TimeInterval
@@ -84,7 +85,9 @@ final class CDPlayback {
     private var reader = OpticalReader()
     private var readTask: Task<Void, Never>?
     private var tracks: [DiscTrack] = []
-    private var readIndex = 0
+    private var order = PlaybackOrder()
+    private var readIndex: Int?
+    private var readOccurrence = 0
     private var readFrame: AVAudioFramePosition?
     private var startOffset = 0.0
     private var timeline: [Boundary] = []
@@ -102,13 +105,37 @@ final class CDPlayback {
     var visualizerFrame: VisualizerFrame { meter.latest }
     var buffering: Bool { wantsPlayback && (graph?.node.isPlaying != true) }
 
-    func load(_ tracks: [DiscTrack], index: Int, at time: TimeInterval = 0, playing: Bool) {
+    func load(_ tracks: [DiscTrack], index: Int, at time: TimeInterval = 0, playing: Bool, order: PlaybackOrder) {
         resetTimeline()
         self.tracks = tracks
+        self.order = order
         readIndex = index
         startOffset = time
         wantsPlayback = playing
         fill()
+    }
+
+    // Keep the current buffers when the new order agrees with every scheduled transition.
+    // AVAudioPlayerNode can only discard its queue as a whole.
+    func changeOrder(_ replacement: PlaybackOrder) -> Bool {
+        var previous: Boundary?
+        for boundary in timeline where boundary.occurrence != previous?.occurrence {
+            if let previous, replacement.following(previous.index, automatic: true) != boundary.index {
+                return false
+            }
+            previous = boundary
+        }
+        order = replacement
+        if readFrame == nil, let previous {
+            let next = order.following(previous.index, automatic: true)
+            if next != readIndex {
+                readTask?.cancel()
+                readTask = nil
+                readIndex = next
+            }
+        }
+        fill()
+        return true
     }
 
     func resume() {
@@ -142,16 +169,16 @@ final class CDPlayback {
         return released
     }
 
-    func tick() -> (index: Int, position: TimeInterval, duration: TimeInterval, ended: Bool, hdcd: HDCDStatus)? {
+    func tick() -> (index: Int, occurrence: Int, position: TimeInterval, duration: TimeInterval, ended: Bool, hdcd: HDCDStatus)? {
         let graph = self.graph
         if let node = graph?.node, node.isPlaying,
            let render = node.lastRenderTime, let time = node.playerTime(forNodeTime: render) {
             lastSample = max(lastSample, min(tail, time.sampleTime))
         }
-        let ended = !timeline.isEmpty && readIndex == tracks.count && lastSample >= tail
+        let ended = !timeline.isEmpty && readIndex == nil && lastSample >= tail
         if wantsPlayback, !ended {
             // Pause before starving the render timeline, then resume once more PCM is queued.
-            if let graph, readIndex < tracks.count, tail - lastSample < AVAudioFramePosition(graph.format.sampleRate * 0.08) {
+            if let graph, readIndex != nil, tail - lastSample < AVAudioFramePosition(graph.format.sampleRate * 0.08) {
                 graph.node.pause()
             }
             fill()
@@ -161,7 +188,7 @@ final class CDPlayback {
         while timeline.count >= 2 && timeline[1].sample <= lastSample { timeline.removeFirst() }
         guard let graph, let boundary = timeline.first else { return nil }
         let position = boundary.offset + Double(lastSample - boundary.sample) / graph.format.sampleRate
-        return (boundary.index, min(boundary.duration, position), boundary.duration, ended, boundary.hdcd)
+        return (boundary.index, boundary.occurrence, min(boundary.duration, position), boundary.duration, ended, boundary.hdcd)
     }
 
     private func resetTimeline() {
@@ -171,13 +198,15 @@ final class CDPlayback {
         timeline = []
         tail = 0
         lastSample = 0
+        readOccurrence = 0
+        readIndex = nil
         readFrame = nil
     }
 
     private func fill() {
-        guard readTask == nil, tracks.indices.contains(readIndex) else { return }
+        guard readTask == nil, let index = readIndex, tracks.indices.contains(index) else { return }
         if let graph, tail - lastSample >= AVAudioFramePosition(graph.format.sampleRate * 6) { return }
-        let url = tracks[readIndex].file
+        let url = tracks[index].file
         let frame = readFrame
         let offset = startOffset
         let reader = self.reader
@@ -187,7 +216,7 @@ final class CDPlayback {
                 let chunk = try await reader.read(url, frame: frame, time: offset, decodeHDCD: decodeHDCD)
                 guard !Task.isCancelled, let self else { return }
                 self.readTask = nil
-                try self.enqueue(chunk)
+                try self.enqueue(chunk, index: index)
                 self.fill()
             } catch {
                 guard !Task.isCancelled, let self else { return }
@@ -197,14 +226,14 @@ final class CDPlayback {
         }
     }
 
-    private func enqueue(_ chunk: AudioChunk) throws {
+    private func enqueue(_ chunk: AudioChunk, index: Int) throws {
         let format = chunk.buffer.format
         let graph = self.graph ?? Graph(format: format)
         self.graph = graph
         guard graph.format == format else { throw DiscError.emptyTrack }
         graph.node.volume = volume
         if readFrame == nil || timeline.last?.hdcd != chunk.hdcd {
-            timeline.append(Boundary(index: readIndex, sample: tail,
+            timeline.append(Boundary(index: index, occurrence: readOccurrence, sample: tail,
                                      offset: Double(chunk.firstFrame) / format.sampleRate,
                                      duration: Double(chunk.totalFrames) / format.sampleRate, hdcd: chunk.hdcd))
         }
@@ -212,7 +241,8 @@ final class CDPlayback {
         tail += AVAudioFramePosition(chunk.buffer.frameLength)
         let nextFrame = chunk.firstFrame + AVAudioFramePosition(chunk.buffer.frameLength)
         if nextFrame >= chunk.totalFrames {
-            readIndex += 1
+            readIndex = order.following(index, automatic: true)
+            readOccurrence += 1
             readFrame = nil
             startOffset = 0
         } else {
@@ -223,7 +253,7 @@ final class CDPlayback {
 
     private func startIfReady() throws {
         guard wantsPlayback, let graph, !graph.node.isPlaying, tail > lastSample else { return }
-        guard readIndex == tracks.count || tail - lastSample >= AVAudioFramePosition(graph.format.sampleRate * 1.3) else { return }
+        guard readIndex == nil || tail - lastSample >= AVAudioFramePosition(graph.format.sampleRate * 1.3) else { return }
         if !graph.engine.isRunning {
             graph.engine.prepare()
             try graph.engine.start()

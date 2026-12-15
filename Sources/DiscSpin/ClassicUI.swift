@@ -216,7 +216,15 @@ private struct ClassicPlayerView: View {
                 Button("Previous", action: player.previous).disabled(player.track == nil)
                 Button(player.playing ? "Pause" : "Play", action: player.toggle).disabled(player.track == nil)
                 Button("Next", action: player.next)
-                    .disabled(player.currentIndex + 1 >= (player.disc?.tracks.count ?? 0))
+                    .disabled(!player.canAdvance)
+                Toggle("Shuffle", isOn: $preferences.shufflesTracks)
+                Picker("Repeat", selection: $preferences.repeatMode) {
+                    ForEach(RepeatMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 125)
                 Slider(value: $preferences.volume, in: 0...1) { Text("Volume") }.frame(width: 125)
             }
             ClassicProgress(player: player)

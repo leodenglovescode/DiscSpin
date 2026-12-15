@@ -400,6 +400,15 @@ private struct Transport: View {
             nowPlaying
                 .frame(width: 170, alignment: .leading)
             HStack(spacing: 9) {
+                Button {
+                    player.preferences.shufflesTracks.toggle()
+                } label: {
+                    Label("Shuffle", systemImage: "shuffle")
+                        .foregroundStyle(player.shufflesTracks ? Color.accentColor : Color.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(player.shufflesTracks ? "On" : "Off")
+                .help(player.shufflesTracks ? "Turn shuffle off" : "Turn shuffle on")
                 Button(action: player.previous) {
                     Label("Previous Track", systemImage: "backward.end.fill")
                 }
@@ -416,7 +425,15 @@ private struct Transport: View {
                     Label("Next Track", systemImage: "forward.end.fill")
                 }
                 .buttonStyle(.plain)
-                .disabled(player.currentIndex + 1 >= (player.disc?.tracks.count ?? 0))
+                .disabled(!player.canAdvance)
+                Button {
+                    player.preferences.repeatMode = player.repeatMode.next
+                } label: {
+                    Label(player.repeatMode.title, systemImage: player.repeatMode == .track ? "repeat.1" : "repeat")
+                        .foregroundStyle(player.repeatMode == .off ? Color.secondary : Color.accentColor)
+                }
+                .buttonStyle(.plain)
+                .help("\(player.repeatMode.title). Click for \(player.repeatMode.next.title.lowercased()).")
             }
             .labelStyle(.iconOnly)
             .font(.callout)

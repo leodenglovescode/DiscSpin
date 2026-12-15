@@ -58,6 +58,8 @@ The toolbar’s disc menu lets you eject, select another mounted CD, refresh the
 
 When macOS routes its media controls to DiscSpin, the keyboard media keys and Control Center can play, pause, and skip tracks.
 
+Use **Shuffle** in the playback controls to play each track once in a randomized order. Set repeat to **Repeat Disc** to cycle through the queue or **Repeat Track** to replay the current track. Next and Previous still navigate the queue in Repeat Track mode.
+
 Turn on **Simulate a real CD player** to model 1× disc rotation. The on-screen disc spins up, the printed artwork blurs as it gains speed, and the disc coasts to a stop when paused. The optional visualizer draws a live waveform whose colored trails expand with bass hits.
 
 DiscSpin shows the CD’s lossless stereo format beneath the left panel. Turn it off with **Show audio quality** in Appearance settings.

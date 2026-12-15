@@ -26,6 +26,8 @@ final class Preferences: ObservableObject {
     var changed: (() -> Void)?
 
     @Published var autoplay: Bool { didSet { save(autoplay, "autoplay") } }
+    @Published var shufflesTracks: Bool { didSet { save(shufflesTracks, "shufflesTracks") } }
+    @Published var repeatMode: RepeatMode { didSet { save(repeatMode.rawValue, "repeatMode") } }
     @Published var decodesHDCD: Bool { didSet { save(decodesHDCD, "decodesHDCD") } }
     @Published var discordPresence: Bool { didSet { save(discordPresence, "discordPresence") } }
     @Published var playbackAPIEnabled: Bool { didSet { save(playbackAPIEnabled, "playbackAPIEnabled") } }
@@ -54,6 +56,7 @@ final class Preferences: ObservableObject {
         self.defaults = defaults
         defaults.register(defaults: [
             "autoplay": true, "glassOpacity": 0.28, "rpm": 12.0, "visualizer": false,
+            "shufflesTracks": false, "repeatMode": RepeatMode.off.rawValue,
             "decodesHDCD": true,
             "discordPresence": false,
             "playbackAPIEnabled": false,
@@ -65,6 +68,8 @@ final class Preferences: ObservableObject {
             "lyricsEnabled": true, "lyricsURL": ServiceDefaults.lyrics, "volume": 0.85
         ])
         autoplay = defaults.bool(forKey: "autoplay")
+        shufflesTracks = defaults.bool(forKey: "shufflesTracks")
+        repeatMode = RepeatMode(rawValue: defaults.string(forKey: "repeatMode") ?? "") ?? .off
         decodesHDCD = defaults.bool(forKey: "decodesHDCD")
         discordPresence = defaults.bool(forKey: "discordPresence")
         playbackAPIEnabled = defaults.bool(forKey: "playbackAPIEnabled")
