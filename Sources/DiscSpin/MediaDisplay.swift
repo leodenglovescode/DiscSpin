@@ -3,6 +3,7 @@ import SwiftUI
 struct MediaPaneLayout<Content: View>: View {
     let showsAudioQuality: Bool
     let hasAudio: Bool
+    let hdcd: HDCDStatus
     @ViewBuilder let content: (CGFloat) -> Content
 
     var body: some View {
@@ -15,7 +16,7 @@ struct MediaPaneLayout<Content: View>: View {
             VStack(spacing: spacing) {
                 content(side).frame(width: side, height: side)
                 if showsAudioQuality {
-                    AudioQualityLabel(hasAudio: hasAudio).frame(height: labelHeight)
+                    AudioQualityLabel(hasAudio: hasAudio, hdcd: hdcd).frame(height: labelHeight)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -25,6 +26,7 @@ struct MediaPaneLayout<Content: View>: View {
 
 private struct AudioQualityLabel: View {
     let hasAudio: Bool
+    let hdcd: HDCDStatus
     @Environment(\.colorScheme) private var colorScheme
 
     private var losslessColor: Color {
@@ -44,6 +46,7 @@ private struct AudioQualityLabel: View {
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(Capsule().fill(losslessColor.opacity(0.13)))
+                if hdcd.detected { hdcdBadge }
                 Text("\(AudioCDFormat.bitDepth)-bit · \(Self.sampleRate) kHz · Stereo")
                     .foregroundColor(.secondary)
             }
@@ -55,6 +58,23 @@ private struct AudioQualityLabel: View {
                 .foregroundColor(.secondary)
         }
     }
+
+    private var hdcdBadge: some View {
+        let color = colorScheme == .dark
+            ? Color(red: 1, green: 0.80, blue: 0.43)
+            : Color(red: 0.55, green: 0.32, blue: 0.05)
+        let description = hdcd.decoded
+            ? (hdcd.peakExtend ? "HDCD decoding active with Peak Extend" : "HDCD decoding active")
+            : "HDCD detected"
+        return Text("HDCD")
+            .fontWeight(.semibold)
+            .foregroundColor(hdcd.decoded ? color : .secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(hdcd.decoded ? color.opacity(0.17) : Color.secondary.opacity(0.12)))
+            .shadow(color: hdcd.decoded ? color.opacity(0.36) : .clear, radius: 6)
+            .accessibility(label: Text(description))
+    }
 }
 
 @available(macOS 26.0, *)
@@ -63,7 +83,8 @@ struct MediaDisplay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        MediaPaneLayout(showsAudioQuality: player.preferences.showsAudioQuality, hasAudio: player.track != nil) { side in
+        MediaPaneLayout(showsAudioQuality: player.preferences.showsAudioQuality, hasAudio: player.track != nil,
+                        hdcd: player.hdcd) { side in
             let pane = player.preferences.visiblePane
             Group {
                 switch pane {

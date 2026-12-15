@@ -63,6 +63,7 @@ if [ -n "${DISCSPIN_DISCORD_APPLICATION_ID:-}" ]; then
         "$staged_app/Contents/Info.plist"
 fi
 install -m 644 Resources/AppIcon.icns "$staged_app/Contents/Resources/AppIcon.icns"
+install -m 644 Resources/libhdcd-LICENSE.txt "$staged_app/Contents/Resources/libhdcd-LICENSE.txt"
 
 # Catalina and Big Sur use the Swift Concurrency runtime shipped in the Xcode toolchain.
 swift_bin=$(dirname "$(xcrun --find swiftc)")

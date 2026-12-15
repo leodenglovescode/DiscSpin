@@ -60,6 +60,7 @@ final class Player: ObservableObject {
     @Published private(set) var artworkUnavailable = false
     @Published private(set) var currentIndex = 0
     @Published private(set) var playing = false
+    @Published private(set) var hdcd = HDCDStatus.none
     @Published private(set) var elapsed = 0.0
     @Published private(set) var trackDuration = 0.0
     @Published private(set) var spectrum: [Float] = []
@@ -79,6 +80,7 @@ final class Player: ObservableObject {
             guard let self else { return }
             self.setPlaying(false)
             self.audio.close()
+            self.hdcd = .none
             self.sourceMessage = "Couldn’t read audio. \(error.localizedDescription)"
         }
         preferences.changed = { [weak self] in self?.settingsChanged() }
@@ -176,6 +178,7 @@ final class Player: ObservableObject {
         guard let tracks = disc?.tracks, let track = tracks[safe: index] else { return }
         ending = false
         currentIndex = index
+        hdcd = .none
         elapsed = 0
         trackDuration = track.duration
         sourceMessage = nil
@@ -212,6 +215,7 @@ final class Player: ObservableObject {
     func stop() {
         guard track != nil else { return }
         audio.close()
+        hdcd = .none
         elapsed = 0
         ending = false
         setPlaying(false)
@@ -304,6 +308,7 @@ final class Player: ObservableObject {
         mounted = nil
         disc = nil
         currentIndex = 0
+        hdcd = .none
         elapsed = 0
         trackDuration = 0
         ending = false
@@ -322,6 +327,15 @@ final class Player: ObservableObject {
         spinDate = now
         spinSpeed = preferences.rotatesDisc ? preferences.rpm : 0
         audio.volume = Float(preferences.volume)
+        if audio.decodesHDCD != preferences.decodesHDCD {
+            audio.decodesHDCD = preferences.decodesHDCD
+            if audio.hasTrack {
+                if !preferences.decodesHDCD {
+                    hdcd = HDCDStatus(detected: hdcd.detected, decoded: false, peakExtend: hdcd.peakExtend)
+                }
+                seek(elapsed)
+            }
+        }
         audio.measuresSpectrum = playing && preferences.visiblePane == .visualizer
         updateDiscordPresence(preserveTiming: true)
         let enabled = preferences.usesPressingCache
@@ -460,7 +474,9 @@ final class Player: ObservableObject {
         let bufferingChanged = buffering != audio.buffering
         if bufferingChanged { buffering = audio.buffering }
         if bufferingChanged && buffering { updateDiscordPresence() }
-        guard playing, let state else { return }
+        guard let state else { return }
+        if hdcd != state.hdcd { hdcd = state.hdcd }
+        guard playing else { return }
         let advanced = state.index != currentIndex
         if advanced {
             currentIndex = state.index
@@ -473,6 +489,7 @@ final class Player: ObservableObject {
             ending = true
             setPlaying(false)
             audio.close()
+            hdcd = .none
         } else if preferences.visiblePane == .visualizer {
             spectrum = audio.spectrum
         }

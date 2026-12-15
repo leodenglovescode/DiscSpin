@@ -60,6 +60,8 @@ When macOS routes its media controls to DiscSpin, the keyboard media keys and Co
 
 DiscSpin shows the CD’s lossless stereo format beneath the left panel. Turn it off with **Show audio quality** in Appearance settings.
 
+**Automatically decode HDCD** is on by default in **Settings → Playback**. The HDCD badge beside Lossless glows gold when decoding is active and appears gray when an HDCD signal is detected without active processing.
+
 ## Discord Rich Presence
 
 In **DiscSpin → Settings → Playback** (the **Discord** section in classic Settings), enable **Show what I’m listening to on Discord**. It’s off by default. With Discord desktop open and its activity sharing enabled, DiscSpin sends the current track, artist, album, elapsed and total playback timing, and available artwork from the public Cover Art Archive. Pausing, ejecting the disc, or turning off the setting clears the activity.

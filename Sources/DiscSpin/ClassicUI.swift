@@ -298,7 +298,8 @@ private struct ClassicMediaView: View {
 
     var body: some View {
         VStack {
-            MediaPaneLayout(showsAudioQuality: preferences.showsAudioQuality, hasAudio: player.track != nil) { side in
+            MediaPaneLayout(showsAudioQuality: preferences.showsAudioQuality, hasAudio: player.track != nil,
+                            hdcd: player.hdcd) { side in
                 self.display(side: side)
             }
             Picker("Display", selection: Binding(get: { preferences.visiblePane }, set: { preferences.leftPane = $0 })) {
@@ -475,6 +476,7 @@ private struct ClassicSettingsView: View {
             VStack(alignment: .leading, spacing: 13) {
                 Text("Playback").font(.headline)
                 Toggle("Play automatically when a CD is inserted", isOn: $preferences.autoplay)
+                Toggle("Automatically decode HDCD", isOn: $preferences.decodesHDCD)
                 Toggle("Rotate the CD", isOn: $preferences.rotatesDisc)
                 Slider(value: $preferences.rpm, in: 1...60) { Text("CD rotation speed") }
                     .disabled(!preferences.rotatesDisc)

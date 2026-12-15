@@ -26,6 +26,7 @@ final class Preferences: ObservableObject {
     var changed: (() -> Void)?
 
     @Published var autoplay: Bool { didSet { save(autoplay, "autoplay") } }
+    @Published var decodesHDCD: Bool { didSet { save(decodesHDCD, "decodesHDCD") } }
     @Published var discordPresence: Bool { didSet { save(discordPresence, "discordPresence") } }
     @Published var playbackAPIEnabled: Bool { didSet { save(playbackAPIEnabled, "playbackAPIEnabled") } }
     @Published private(set) var playbackAPIToken: String?
@@ -52,6 +53,7 @@ final class Preferences: ObservableObject {
         self.defaults = defaults
         defaults.register(defaults: [
             "autoplay": true, "glassOpacity": 0.28, "rpm": 12.0, "visualizer": false,
+            "decodesHDCD": true,
             "discordPresence": false,
             "playbackAPIEnabled": false,
             "rotatesDisc": true, "showsReadHead": false, "showsAudioQuality": true,
@@ -62,6 +64,7 @@ final class Preferences: ObservableObject {
             "lyricsEnabled": true, "lyricsURL": ServiceDefaults.lyrics, "volume": 0.85
         ])
         autoplay = defaults.bool(forKey: "autoplay")
+        decodesHDCD = defaults.bool(forKey: "decodesHDCD")
         discordPresence = defaults.bool(forKey: "discordPresence")
         playbackAPIEnabled = defaults.bool(forKey: "playbackAPIEnabled")
         playbackAPIToken = defaults.string(forKey: "playbackAPIToken")

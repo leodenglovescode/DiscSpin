@@ -6,13 +6,16 @@ private struct AudioChunk: @unchecked Sendable {
     let buffer: AVAudioPCMBuffer
     let firstFrame: AVAudioFramePosition
     let totalFrames: AVAudioFramePosition
+    let hdcd: HDCDStatus
 }
 
 private actor OpticalReader {
     private var file: AVAudioFile?
     private var totalFrames: AVAudioFramePosition = 0
+    private var decoder: HDCDDecoder?
+    private var detectedTracks: Set<URL> = []
 
-    func read(_ url: URL, frame: AVAudioFramePosition?, time: TimeInterval) throws -> AudioChunk {
+    func read(_ url: URL, frame: AVAudioFramePosition?, time: TimeInterval, decodeHDCD: Bool) throws -> AudioChunk {
         try Task.checkCancellation()
         if file?.url != url {
             let opened = try AVAudioFile(forReading: url)
@@ -23,7 +26,23 @@ private actor OpticalReader {
         let total = totalFrames
         let rate = file.processingFormat.sampleRate
         let firstFrame = min(total - 1, frame ?? AVAudioFramePosition(time * rate))
-        if file.framePosition != firstFrame { file.framePosition = firstFrame }
+        if frame == nil || file.framePosition != firstFrame {
+            let source = file.fileFormat.streamDescription.pointee
+            let isCDPCM = source.mFormatID == kAudioFormatLinearPCM && source.mBitsPerChannel == 16
+                && source.mChannelsPerFrame == 2 && source.mSampleRate == Double(AudioCDFormat.sampleRate)
+            decoder = isCDPCM ? HDCDDecoder() : nil
+            if let decoder, decodeHDCD, firstFrame > 0, detectedTracks.contains(url) {
+                let preroll = min(firstFrame, AVAudioFramePosition(rate * 2))
+                file.framePosition = firstFrame - preroll
+                if let lead = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(preroll)),
+                   (try? file.read(into: lead, frameCount: AVAudioFrameCount(preroll))) != nil,
+                   lead.frameLength > 0 {
+                    _ = decoder.process(lead, decode: true, preroll: true)
+                }
+                try Task.checkCancellation()
+            }
+            file.framePosition = firstFrame
+        }
         let count = AVAudioFrameCount(min(AVAudioFramePosition(rate), total - firstFrame))
         guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: count) else {
             throw DiscError.emptyTrack
@@ -31,7 +50,9 @@ private actor OpticalReader {
         try file.read(into: buffer, frameCount: count)
         try Task.checkCancellation()
         guard buffer.frameLength > 0 else { throw DiscError.emptyTrack }
-        return AudioChunk(buffer: buffer, firstFrame: firstFrame, totalFrames: total)
+        let hdcd = decoder?.process(buffer, decode: decodeHDCD) ?? .none
+        if hdcd.detected { detectedTracks.insert(url) }
+        return AudioChunk(buffer: buffer, firstFrame: firstFrame, totalFrames: total, hdcd: hdcd)
     }
 
     func close() { file = nil }
@@ -56,6 +77,7 @@ final class CDPlayback {
         let sample: AVAudioFramePosition
         let offset: TimeInterval
         let duration: TimeInterval
+        let hdcd: HDCDStatus
     }
 
     private var graph: Graph?
@@ -74,6 +96,7 @@ final class CDPlayback {
 
     var onError: ((Error) -> Void)?
     var volume: Float = 0.85 { didSet { graph?.node.volume = volume } }
+    var decodesHDCD = true
     var measuresSpectrum = false { didSet { updateTap() } }
     var hasTrack: Bool { !tracks.isEmpty }
     var spectrum: [Float] { meter.values }
@@ -119,7 +142,7 @@ final class CDPlayback {
         return released
     }
 
-    func tick() -> (index: Int, position: TimeInterval, duration: TimeInterval, ended: Bool)? {
+    func tick() -> (index: Int, position: TimeInterval, duration: TimeInterval, ended: Bool, hdcd: HDCDStatus)? {
         let graph = self.graph
         if let node = graph?.node, node.isPlaying,
            let render = node.lastRenderTime, let time = node.playerTime(forNodeTime: render) {
@@ -138,7 +161,7 @@ final class CDPlayback {
         while timeline.count >= 2 && timeline[1].sample <= lastSample { timeline.removeFirst() }
         guard let graph, let boundary = timeline.first else { return nil }
         let position = boundary.offset + Double(lastSample - boundary.sample) / graph.format.sampleRate
-        return (boundary.index, min(boundary.duration, position), boundary.duration, ended)
+        return (boundary.index, min(boundary.duration, position), boundary.duration, ended, boundary.hdcd)
     }
 
     private func resetTimeline() {
@@ -158,9 +181,10 @@ final class CDPlayback {
         let frame = readFrame
         let offset = startOffset
         let reader = self.reader
+        let decodeHDCD = decodesHDCD
         readTask = Task { [weak self] in
             do {
-                let chunk = try await reader.read(url, frame: frame, time: offset)
+                let chunk = try await reader.read(url, frame: frame, time: offset, decodeHDCD: decodeHDCD)
                 guard !Task.isCancelled, let self else { return }
                 self.readTask = nil
                 try self.enqueue(chunk)
@@ -179,10 +203,10 @@ final class CDPlayback {
         self.graph = graph
         guard graph.format == format else { throw DiscError.emptyTrack }
         graph.node.volume = volume
-        if readFrame == nil {
+        if readFrame == nil || timeline.last?.hdcd != chunk.hdcd {
             timeline.append(Boundary(index: readIndex, sample: tail,
                                      offset: Double(chunk.firstFrame) / format.sampleRate,
-                                     duration: Double(chunk.totalFrames) / format.sampleRate))
+                                     duration: Double(chunk.totalFrames) / format.sampleRate, hdcd: chunk.hdcd))
         }
         graph.node.scheduleBuffer(chunk.buffer)
         tail += AVAudioFramePosition(chunk.buffer.frameLength)

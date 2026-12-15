@@ -36,6 +36,7 @@ struct SettingsView: View {
         Form {
             Section("Audio CDs") {
                 Toggle("Play automatically when a CD is inserted", isOn: $preferences.autoplay)
+                Toggle("Automatically decode HDCD", isOn: $preferences.decodesHDCD)
                 Text("DiscSpin detects CDs while it’s running. To open DiscSpin when it’s closed, choose it under System Settings › CDs & DVDs.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
