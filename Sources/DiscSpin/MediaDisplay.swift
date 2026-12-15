@@ -90,9 +90,8 @@ struct MediaDisplay: View {
                 switch pane {
                 case .disc:
                     ZStack {
-                        TimelineView(.animation(paused: !player.playing || !player.preferences.rotatesDisc || reduceMotion)) { context in
-                            CompactDisc(artwork: player.artwork)
-                                .rotationEffect(.degrees(reduceMotion ? 0 : player.angle(at: context.date)))
+                        RotatingDisc(rotation: player.discRotation) { rpm in
+                            CompactDisc(artwork: player.artwork, exposures: player.discExposures, rpm: rpm)
                         }
                         if player.preferences.showsReadHead && player.disc != nil {
                             OpticalHead(progress: player.discProgress)
@@ -101,7 +100,7 @@ struct MediaDisplay: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    .accessibilityLabel(player.playing && player.preferences.rotatesDisc && !reduceMotion
+                    .accessibilityLabel(player.discRotation.isMoving && !reduceMotion
                                         ? "Spinning audio CD" : "Audio CD")
                 case .artwork:
                     if let artwork = player.artwork {
@@ -121,8 +120,7 @@ struct MediaDisplay: View {
                         .accessibilityLabel("No album artwork")
                     }
                 case .visualizer:
-                    SpectrumView(levels: player.spectrum)
-                        .accessibilityLabel("Audio spectrum")
+                    AudioVisualizer(playing: player.playing) { player.visualizerFrame }
                 }
             }
             .shadow(color: .black.opacity(0.24), radius: 23, y: 12)
@@ -133,6 +131,8 @@ struct MediaDisplay: View {
 @available(macOS 26.0, *)
 private struct CompactDisc: View {
     let artwork: NSImage?
+    let exposures: DiscArtworkExposures?
+    let rpm: Double
 
     var body: some View {
         GeometryReader { proxy in
@@ -159,9 +159,7 @@ private struct CompactDisc: View {
                     }
                 }
                 if let artwork {
-                    Image(nsImage: artwork)
-                        .resizable()
-                        .scaledToFill()
+                    DiscArtwork(image: artwork, exposures: exposures, rpm: rpm)
                         .frame(width: side, height: side)
                         .clipShape(.circle)
                         .overlay { Circle().strokeBorder(.white.opacity(0.24), lineWidth: 1) }
@@ -235,43 +233,5 @@ private struct DiscSurface: Shape {
         var path = Path(ellipseIn: rect)
         path.addEllipse(in: CGRect(x: rect.midX - hole / 2, y: rect.midY - hole / 2, width: hole, height: hole))
         return path
-    }
-}
-
-@available(macOS 26.0, *)
-private struct SpectrumView: View {
-    let levels: [Float]
-
-    var body: some View {
-        Canvas { context, size in
-            let count = 26
-            let inset = size.width * 0.095
-            let area = size.width - 2 * inset
-            let step = area / Double(count)
-            let baseline = size.height * 0.80
-            let height = size.height * 0.59
-            for line in 0...5 {
-                let y = baseline - height * Double(line) / 5
-                var path = Path()
-                path.move(to: CGPoint(x: inset, y: y))
-                path.addLine(to: CGPoint(x: size.width - inset, y: y))
-                context.stroke(path, with: .color(.white.opacity(line == 0 ? 0.24 : 0.09)), lineWidth: 1)
-            }
-            for index in 0..<count {
-                let level = levels.indices.contains(index) ? Double(levels[index]) : 0
-                let lit = max(2, level * height)
-                let x = inset + Double(index) * step + step * 0.13
-                let rect = CGRect(x: x, y: baseline - lit, width: step * 0.74, height: lit)
-                let tint = Color(hue: 0.48 + Double(index) * 0.012, saturation: 0.63, brightness: 0.99)
-                let fill = GraphicsContext.Shading.linearGradient(
-                    Gradient(colors: [tint.opacity(0.35), tint, .white.opacity(0.9)]),
-                    startPoint: CGPoint(x: x, y: baseline),
-                    endPoint: CGPoint(x: x, y: baseline - height)
-                )
-                context.fill(Path(roundedRect: rect, cornerRadius: 2), with: fill)
-            }
-        }
-        .background(.black.opacity(0.36), in: .rect(cornerRadius: 20))
-        .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.12)) }
     }
 }

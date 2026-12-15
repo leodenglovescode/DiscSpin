@@ -92,14 +92,14 @@ final class CDPlayback {
     private var lastSample: AVAudioFramePosition = 0
     private var wantsPlayback = false
     private var tapInstalled = false
-    private let meter = SpectrumMeter()
+    private let meter = VisualizerMeter()
 
     var onError: ((Error) -> Void)?
     var volume: Float = 0.85 { didSet { graph?.node.volume = volume } }
     var decodesHDCD = true
-    var measuresSpectrum = false { didSet { updateTap() } }
+    var measuresVisualizer = false { didSet { updateTap() } }
     var hasTrack: Bool { !tracks.isEmpty }
-    var spectrum: [Float] { meter.values }
+    var visualizerFrame: VisualizerFrame { meter.latest }
     var buffering: Bool { wantsPlayback && (graph?.node.isPlaying != true) }
 
     func load(_ tracks: [DiscTrack], index: Int, at time: TimeInterval = 0, playing: Bool) {
@@ -234,63 +234,13 @@ final class CDPlayback {
 
     private func updateTap() {
         guard let engine = graph?.engine else { return }
-        if tapInstalled && !measuresSpectrum {
+        if tapInstalled && !measuresVisualizer {
             engine.mainMixerNode.removeTap(onBus: 0)
             tapInstalled = false
             meter.clear()
         }
-        guard measuresSpectrum, !tapInstalled, engine.isRunning else { return }
-        engine.mainMixerNode.installTap(onBus: 0, bufferSize: 2048, format: nil, block: meter.tap)
+        guard measuresVisualizer, !tapInstalled, engine.isRunning else { return }
+        engine.mainMixerNode.installTap(onBus: 0, bufferSize: 512, format: nil, block: meter.tap)
         tapInstalled = true
-    }
-}
-
-private final class SpectrumMeter: @unchecked Sendable {
-    private static let count = 26
-    private static let window: [Float] = (0..<1024).map { index in
-        Float(0.5 - 0.5 * cos(2 * Double.pi * Double(index) / 1023))
-    }
-    private let lock = NSLock()
-    private var state = [Float](repeating: 0, count: count)
-
-    var values: [Float] {
-        lock.lock()
-        defer { lock.unlock() }
-        return state
-    }
-    var tap: AVAudioNodeTapBlock { { [self] buffer, _ in analyze(buffer) } }
-
-    func clear() {
-        lock.lock()
-        defer { lock.unlock() }
-        state = Array(repeating: 0, count: Self.count)
-    }
-
-    func analyze(_ buffer: AVAudioPCMBuffer) {
-        guard let channels = buffer.floatChannelData, buffer.frameLength >= 1024 else { return }
-        let rate = buffer.format.sampleRate
-        let first = channels[0]
-        let second = channels[buffer.format.channelCount > 1 ? 1 : 0]
-        let stride = buffer.stride
-        var magnitudes = [Float](repeating: 0, count: Self.count)
-        for band in magnitudes.indices {
-            let frequency = 50 * pow(1.26, Double(band))
-            let coefficient = Float(2 * cos(2 * .pi * frequency / rate))
-            var previous: Float = 0
-            var older: Float = 0
-            for frame in Self.window.indices {
-                let sample = (first[frame * stride] + second[frame * stride]) * 0.5
-                let current = sample * Self.window[frame] + coefficient * previous - older
-                older = previous
-                previous = current
-            }
-            let energy = previous * previous + older * older - coefficient * previous * older
-            magnitudes[band] = min(1, log1p(0.3 * sqrt(max(0, energy))) / 3)
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        for band in state.indices {
-            state[band] = max(magnitudes[band], state[band] * 0.78)
-        }
     }
 }

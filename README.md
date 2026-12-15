@@ -54,9 +54,11 @@ The disk image and its SHA-256 checksum are written to `dist/`.
 
 Connect a compatible optical drive and insert a music CD. DiscSpin plays the first track by default as soon as macOS mounts the audio CD. In **DiscSpin → Settings → Playback**, turn off autoplay to load the disc without starting playback. DiscSpin continues watching for CDs while the app is running. To launch it on insertion after quitting, select DiscSpin under **System Settings → CDs & DVDs → When you insert a music CD**. macOS shows that pane when it recognizes an optical drive. On Catalina, CDs & DVDs is in System Preferences.
 
-The toolbar’s disc menu lets you eject, select another mounted CD, refresh the album match, or choose a different release when MusicBrainz returns several. On the right, switch between **Tracklist** and **Lyrics**. Clicking a timed lyric seeks to that line. On the left, choose the spinning CD, a static cover, or the spectrum visualizer once revealed in **Settings → Appearance**. Appearance settings also control rotation, rotation speed, the optical reading head, and the window’s glass opacity. The reading head is off by default. You can adjust the lyrics font size and turn off auto-scroll for timed lyrics there.
+The toolbar’s disc menu lets you eject, select another mounted CD, refresh the album match, or choose a different release when MusicBrainz returns several. On the right, switch between **Tracklist** and **Lyrics**. Clicking a timed lyric seeks to that line. On the left, choose the spinning CD, a static cover, or the visualizer once revealed in **Settings → Appearance**. Appearance settings also control rotation, rotation speed, the optical reading head, and the window’s glass opacity. The reading head is off by default. You can adjust the lyrics font size and turn off auto-scroll for timed lyrics there.
 
 When macOS routes its media controls to DiscSpin, the keyboard media keys and Control Center can play, pause, and skip tracks.
+
+Turn on **Simulate a real CD player** to model 1× disc rotation. The on-screen disc spins up, the printed artwork blurs as it gains speed, and the disc coasts to a stop when paused. The optional visualizer draws a live waveform whose colored trails expand with bass hits.
 
 DiscSpin shows the CD’s lossless stereo format beneath the left panel. Turn it off with **Show audio quality** in Appearance settings.
 

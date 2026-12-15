@@ -69,6 +69,8 @@ struct SettingsView: View {
                     .accessibilityElement(children: .contain)
                 }
                 Toggle("Rotate the CD", isOn: $preferences.rotatesDisc)
+                Toggle("Simulate a real CD player", isOn: $preferences.simulatesDiscRotation)
+                    .disabled(!prefs.rotatesDisc)
                 LabeledContent("CD rotation speed") {
                     HStack(spacing: 10) {
                         Slider(value: $preferences.rpm, in: 1...60) { Text("CD rotation speed") }
@@ -80,7 +82,7 @@ struct SettingsView: View {
                     }
                     .accessibilityElement(children: .contain)
                 }
-                .disabled(!prefs.rotatesDisc)
+                .disabled(!prefs.rotatesDisc || prefs.simulatesDiscRotation)
                 Toggle("Show optical reading head", isOn: $preferences.showsReadHead)
                 Toggle("Show audio quality", isOn: $preferences.showsAudioQuality)
             }

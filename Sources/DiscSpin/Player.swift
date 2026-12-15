@@ -29,6 +29,7 @@ final class Player: ObservableObject {
     private var loadTask: Task<Void, Never>?
     private var metadataTask: Task<Void, Never>?
     private var artworkTask: Task<Void, Never>?
+    private var discExposureTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
     private var clockTask: Task<Void, Never>?
     private var observers: [any NSObjectProtocol] = []
@@ -54,19 +55,20 @@ final class Player: ObservableObject {
     }
     @Published private(set) var artwork: NSImage? {
         didSet {
-            if artwork !== oldValue { updateSystemPlayback() }
+            if artwork !== oldValue {
+                prepareDiscExposures()
+                updateSystemPlayback()
+            }
         }
     }
+    @Published private(set) var discExposures: DiscArtworkExposures?
     @Published private(set) var artworkUnavailable = false
     @Published private(set) var currentIndex = 0
     @Published private(set) var playing = false
     @Published private(set) var hdcd = HDCDStatus.none
     @Published private(set) var elapsed = 0.0
     @Published private(set) var trackDuration = 0.0
-    @Published private(set) var spectrum: [Float] = []
-    @Published private(set) var spinAngle = 0.0
-    @Published private(set) var spinDate = Date()
-    private var spinSpeed = 12.0
+    @Published private(set) var discRotation = DiscRotation()
     @Published private(set) var sourceMessage: String?
     @Published private(set) var metadataMessage: String?
     @Published private(set) var lyricMessage: String?
@@ -85,6 +87,24 @@ final class Player: ObservableObject {
         }
         preferences.changed = { [weak self] in self?.settingsChanged() }
         settingsChanged()
+    }
+
+    var visualizerFrame: VisualizerFrame { audio.visualizerFrame }
+
+    private func prepareDiscExposures() {
+        discExposureTask?.cancel()
+        discExposureTask = nil
+        discExposures = nil
+        guard let source = artwork?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        let render = Task.detached(priority: .utility) { DiscArtworkExposures.render(source) }
+        discExposureTask = Task { [weak self] in
+            let exposures = await withTaskCancellationHandler {
+                await render.value
+            } onCancel: {
+                render.cancel()
+            }
+            if !Task.isCancelled { self?.discExposures = exposures }
+        }
     }
 
     var track: DiscTrack? { disc?.tracks[safe: currentIndex] }
@@ -184,6 +204,7 @@ final class Player: ObservableObject {
         sourceMessage = nil
         audio.load(tracks, index: index, playing: true)
         setPlaying(true)
+        updateDiscRotation()
         updateSystemPlayback()
         updateDiscordPresence()
         updateLyrics()
@@ -208,6 +229,7 @@ final class Player: ObservableObject {
         audio.load(tracks, index: currentIndex, at: target, playing: playing)
         ending = false
         elapsed = target
+        updateDiscRotation()
         updateDiscordPresence()
         updateSystemPlayback()
     }
@@ -322,10 +344,7 @@ final class Player: ObservableObject {
 
     private func settingsChanged() {
         if clockTask != nil { configurePlaybackAPI() }
-        let now = Date()
-        spinAngle = angle(at: now).truncatingRemainder(dividingBy: 360)
-        spinDate = now
-        spinSpeed = preferences.rotatesDisc ? preferences.rpm : 0
+        updateDiscRotation()
         audio.volume = Float(preferences.volume)
         if audio.decodesHDCD != preferences.decodesHDCD {
             audio.decodesHDCD = preferences.decodesHDCD
@@ -336,7 +355,7 @@ final class Player: ObservableObject {
                 seek(elapsed)
             }
         }
-        audio.measuresSpectrum = playing && preferences.visiblePane == .visualizer
+        audio.measuresVisualizer = playing && preferences.visiblePane == .visualizer
         updateDiscordPresence(preserveTiming: true)
         let enabled = preferences.usesPressingCache
         let limit = preferences.pressingCacheLimitBytes
@@ -404,18 +423,25 @@ final class Player: ObservableObject {
         }
     }
 
-    func angle(at date: Date) -> Double {
-        spinAngle + (playing ? max(0, date.timeIntervalSince(spinDate)) * spinSpeed * 6 : 0)
+    private func updateDiscRotation() {
+        let now = Date()
+        let simulates = preferences.rotatesDisc && preferences.simulatesDiscRotation
+        let rpm = playing && preferences.rotatesDisc
+            ? (simulates ? DiscRotation.simulatedRPM(progress: discProgress) : preferences.rpm)
+            : 0
+        if rpm == 0 && (!simulates && discRotation.isMoving || discRotation.hasFinishedCoasting(at: now)) {
+            discRotation.retarget(0, over: 0, at: now)
+        } else if abs(rpm - discRotation.targetRPM) >= (simulates ? 1 : 0.001) {
+            let ramp = simulates ? (rpm == 0 ? 0.9 : 0.65) : 0
+            discRotation.retarget(rpm, over: ramp, at: now)
+        }
     }
 
     private func setPlaying(_ value: Bool) {
         guard value != playing else { return }
-        let now = Date()
-        spinAngle = angle(at: now).truncatingRemainder(dividingBy: 360)
-        spinDate = now
         playing = value
-        audio.measuresSpectrum = value && preferences.visiblePane == .visualizer
-        if !value { spectrum = [] }
+        updateDiscRotation()
+        audio.measuresVisualizer = value && preferences.visiblePane == .visualizer
         updateDiscordPresence()
         updateSystemPlayback()
     }
@@ -470,6 +496,7 @@ final class Player: ObservableObject {
     @Published private(set) var buffering = false
 
     private func tick() {
+        if !playing && discRotation.isMoving { updateDiscRotation() }
         let state = audio.tick()
         let bufferingChanged = buffering != audio.buffering
         if bufferingChanged { buffering = audio.buffering }
@@ -485,13 +512,12 @@ final class Player: ObservableObject {
         let durationChanged = trackDuration != state.duration
         if durationChanged { trackDuration = state.duration }
         if elapsed != state.position { elapsed = state.position }
+        if preferences.simulatesDiscRotation { updateDiscRotation() }
         if state.ended {
             ending = true
             setPlaying(false)
             audio.close()
             hdcd = .none
-        } else if preferences.visiblePane == .visualizer {
-            spectrum = audio.spectrum
         }
         if !state.ended && preferences.discordPresence && DiscordPresence.applicationID != nil
             && (advanced || discordTimingPending || discordActivity == nil) {

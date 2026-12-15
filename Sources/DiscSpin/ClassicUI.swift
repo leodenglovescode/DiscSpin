@@ -294,8 +294,6 @@ private struct ClassicBackdrop: NSViewRepresentable {
 private struct ClassicMediaView: View {
     @ObservedObject var player: Player
     @ObservedObject var preferences: Preferences
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
         VStack {
             MediaPaneLayout(showsAudioQuality: preferences.showsAudioQuality, hasAudio: player.track != nil,
@@ -315,21 +313,22 @@ private struct ClassicMediaView: View {
         switch preferences.visiblePane {
         case .disc:
             ZStack {
-                ZStack {
-                    if let art = player.artwork {
-                        Image(nsImage: art).resizable().scaledToFill()
-                    } else {
-                        Circle().fill(AngularGradient(gradient: Gradient(colors: [
-                            Color(red: 0.48, green: 0.51, blue: 0.68), Color(red: 0.90, green: 0.92, blue: 0.99),
-                            Color(red: 0.50, green: 0.70, blue: 0.85), Color(red: 0.88, green: 0.74, blue: 0.93),
-                            Color(red: 0.48, green: 0.51, blue: 0.68)
-                        ]), center: .center))
+                RotatingDisc(rotation: player.discRotation) { rpm in
+                    ZStack {
+                        if let art = player.artwork {
+                            DiscArtwork(image: art, exposures: player.discExposures, rpm: rpm)
+                        } else {
+                            Circle().fill(AngularGradient(gradient: Gradient(colors: [
+                                Color(red: 0.48, green: 0.51, blue: 0.68), Color(red: 0.90, green: 0.92, blue: 0.99),
+                                Color(red: 0.50, green: 0.70, blue: 0.85), Color(red: 0.88, green: 0.74, blue: 0.93),
+                                Color(red: 0.48, green: 0.51, blue: 0.68)
+                            ]), center: .center))
+                        }
+                        Circle().fill(Color(white: 0.58)).frame(width: side * 0.23, height: side * 0.23)
                     }
-                    Circle().fill(Color(white: 0.58)).frame(width: side * 0.23, height: side * 0.23)
+                    .frame(width: side, height: side)
+                    .mask(ClassicDiscMask().fill(style: FillStyle(eoFill: true)))
                 }
-                .frame(width: side, height: side)
-                .mask(ClassicDiscMask().fill(style: FillStyle(eoFill: true)))
-                .rotationEffect(.degrees(reduceMotion ? 0 : player.angle(at: Date())))
                 if preferences.showsReadHead && player.disc != nil {
                     let radius = sqrt(625 + player.discProgress * (3364 - 625)) * side / 120
                     Circle().fill(Color.black.opacity(0.55)).frame(width: side * 0.042, height: side * 0.042)
@@ -345,17 +344,7 @@ private struct ClassicMediaView: View {
                     .frame(width: side, height: side)
             }
         case .visualizer:
-            HStack(alignment: .bottom, spacing: 3) {
-                ForEach(0..<26) { band in
-                    let level = player.spectrum.indices.contains(band) ? CGFloat(player.spectrum[band]) : 0
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color(hue: 0.48 + Double(band) * 0.013, saturation: 0.68, brightness: 0.98))
-                        .frame(height: max(2, level * side * 0.65))
-                }
-            }
-            .padding(side * 0.08)
-            .frame(width: side, height: side, alignment: .bottom)
-            .background(Color.black.opacity(0.32)).cornerRadius(12)
+            AudioVisualizer(playing: player.playing) { player.visualizerFrame }
         }
     }
 }
@@ -478,8 +467,10 @@ private struct ClassicSettingsView: View {
                 Toggle("Play automatically when a CD is inserted", isOn: $preferences.autoplay)
                 Toggle("Automatically decode HDCD", isOn: $preferences.decodesHDCD)
                 Toggle("Rotate the CD", isOn: $preferences.rotatesDisc)
-                Slider(value: $preferences.rpm, in: 1...60) { Text("CD rotation speed") }
+                Toggle("Simulate a real CD player", isOn: $preferences.simulatesDiscRotation)
                     .disabled(!preferences.rotatesDisc)
+                Slider(value: $preferences.rpm, in: 1...60) { Text("CD rotation speed") }
+                    .disabled(!preferences.rotatesDisc || preferences.simulatesDiscRotation)
                 Toggle("Show optical reading head", isOn: $preferences.showsReadHead)
                 Toggle("Show audio quality", isOn: $preferences.showsAudioQuality)
                 Toggle("Reveal the visualizer", isOn: $preferences.visualizer)

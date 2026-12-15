@@ -32,6 +32,7 @@ final class Preferences: ObservableObject {
     @Published private(set) var playbackAPIToken: String?
     @Published var glassOpacity: Double { didSet { save(glassOpacity, "glassOpacity") } }
     @Published var rotatesDisc: Bool { didSet { save(rotatesDisc, "rotatesDisc") } }
+    @Published var simulatesDiscRotation: Bool { didSet { save(simulatesDiscRotation, "simulatesDiscRotation") } }
     @Published var showsReadHead: Bool { didSet { save(showsReadHead, "showsReadHead") } }
     @Published var showsAudioQuality: Bool { didSet { save(showsAudioQuality, "showsAudioQuality") } }
     @Published var lyricFontSize: Double { didSet { save(lyricFontSize, "lyricFontSize") } }
@@ -56,7 +57,7 @@ final class Preferences: ObservableObject {
             "decodesHDCD": true,
             "discordPresence": false,
             "playbackAPIEnabled": false,
-            "rotatesDisc": true, "showsReadHead": false, "showsAudioQuality": true,
+            "rotatesDisc": true, "simulatesDiscRotation": false, "showsReadHead": false, "showsAudioQuality": true,
             "lyricFontSize": 22.0, "scrollsLyrics": true,
             "leftPane": LeftPane.disc.rawValue, "catalog": CatalogProvider.musicBrainz.rawValue, "pressingSelection": PressingSelection.automatic.rawValue,
             "usesPressingCache": true, "pressingCacheLimitMB": 1000,
@@ -70,6 +71,7 @@ final class Preferences: ObservableObject {
         playbackAPIToken = defaults.string(forKey: "playbackAPIToken")
         glassOpacity = defaults.double(forKey: "glassOpacity")
         rotatesDisc = defaults.bool(forKey: "rotatesDisc")
+        simulatesDiscRotation = defaults.bool(forKey: "simulatesDiscRotation")
         showsReadHead = defaults.bool(forKey: "showsReadHead")
         showsAudioQuality = defaults.bool(forKey: "showsAudioQuality")
         lyricFontSize = defaults.double(forKey: "lyricFontSize")
