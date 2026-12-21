@@ -28,6 +28,10 @@ final class Player: ObservableObject {
     private var scanTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
     private var metadataTask: Task<Void, Never>?
+    private var pressingLookupTask: Task<Void, Never>?
+    private var explicitlySelectedPressing = false
+    @Published private(set) var pressingLookupMessage: String?
+    @Published private(set) var lookingUpPressing = false
     private var artworkTask: Task<Void, Never>?
     private var discExposureTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
@@ -299,13 +303,62 @@ final class Player: ObservableObject {
     }
 
     func selectAlbum(_ id: String) {
+        guard albums.contains(where: { $0.id == id }) else { return }
+        pressingLookupTask?.cancel()
+        lookingUpPressing = false
+        pressingLookupMessage = nil
+        explicitlySelectedPressing = true
         selectAlbum(id, cover: nil, remember: true)
+    }
+
+    var canChoosePressing: Bool { disc != nil && !isPreview && preferences.catalog != .off }
+
+    func lookUpPressing(_ id: String) {
+        guard canChoosePressing, let disc else { return }
+        if albums.contains(where: { $0.id == id }) {
+            selectAlbum(id)
+            return
+        }
+        pressingLookupTask?.cancel()
+        lookingUpPressing = true
+        pressingLookupMessage = nil
+        let server = catalogServer
+        pressingLookupTask = Task {
+            do {
+                let match = try await musicBrainz.pressing(server: server, releaseID: id, discID: disc.discID,
+                                                            tracks: disc.tracks)
+                guard !Task.isCancelled else { return }
+                lookingUpPressing = false
+                guard let match else {
+                    pressingLookupMessage = "No matching CD in that MusicBrainz release."
+                    return
+                }
+                metadataTask?.cancel()
+                if let index = albums.firstIndex(where: { $0.id == match.id }) {
+                    albums[index] = match
+                } else {
+                    albums.insert(match, at: 0)
+                }
+                selectAlbum(match.id)
+            } catch {
+                guard !Task.isCancelled else { return }
+                lookingUpPressing = false
+                pressingLookupMessage = "Release lookup failed. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func cancelPressingLookup() {
+        pressingLookupTask?.cancel()
+        lookingUpPressing = false
+        pressingLookupMessage = nil
     }
 
     private func selectAlbum(_ id: String, cover: PressingCache.Cover?, remember: Bool) {
         guard let match = albums.first(where: { $0.id == id }) else { return }
         choosingPressing = false
-        metadataMessage = nil
+        let sharedDiscID = match.exactPressing && albums.filter(\.exactPressing).count > 1
+        metadataMessage = !explicitlySelectedPressing && sharedDiscID ? "Multiple pressings share this Disc ID." : nil
         if album?.id != id {
             loadedCover = cover
             album = match
@@ -333,7 +386,8 @@ final class Player: ObservableObject {
     private func rememberPressing() {
         guard preferences.usesPressingCache, let key = pressingCacheKey, let album else { return }
         let entry = PressingCache.Entry(toc: key.toc, catalogServer: key.server, matches: albums,
-                                       selectedID: album.id, cover: loadedCover)
+                                       selectedID: album.id, cover: loadedCover,
+                                       explicitlySelected: explicitlySelectedPressing)
         let previous = cacheWriteTask
         let generation = cacheGeneration
         cacheWriteTask = Task { [weak self] in
@@ -446,12 +500,12 @@ final class Player: ObservableObject {
     }
 
     private func applyPressingPreference() {
-        guard let first = albums.first else { return }
+        guard !explicitlySelectedPressing, let first = albums.first else { return }
         if preferences.pressingSelection.asksUser(about: albums) {
             choosingPressing = true
             if album == nil { metadataMessage = "Choose a pressing" }
         } else {
-            selectAlbum(first.id)
+            selectAlbum(first.id, cover: nil, remember: true)
         }
     }
 
@@ -567,6 +621,8 @@ final class Player: ObservableObject {
         guard key != catalogKey || disc == nil else { return }
         catalogKey = key
         metadataTask?.cancel()
+        cancelPressingLookup()
+        explicitlySelectedPressing = false
         choosingPressing = false
         albums = []
         loadedCover = nil
@@ -587,8 +643,13 @@ final class Player: ObservableObject {
                saved.matches.first(where: { $0.id == saved.selectedID })?.tracks.count == disc.tracks.count {
                 guard !Task.isCancelled else { return }
                 if preferences.usesPressingCache {
-                    albums = saved.matches
-                    selectAlbum(saved.selectedID, cover: saved.cover, remember: false)
+                    albums = saved.preferredMatches
+                    explicitlySelectedPressing = saved.explicitlySelected == true
+                    if saved.matches.first?.id != albums.first?.id {
+                        applyPressingPreference()
+                    } else {
+                        selectAlbum(saved.selectedID, cover: saved.cover, remember: false)
+                    }
                     return
                 }
             }

@@ -117,6 +117,19 @@ struct Album: Codable, Sendable {
     let releaseGroup: String?
     let edition: String?
     let exactPressing: Bool
+    var mediaCount: Int? = nil
+
+    var isMultiDisc: Bool {
+        if let mediaCount { return mediaCount > 1 }
+        return edition?.range(of: #"Disc [0-9]+$"#, options: .regularExpression) != nil
+    }
+
+    func matchesPressingFilter(_ query: String) -> Bool {
+        let fields = [title, artist, edition, id].compactMap { $0 }.joined(separator: " ")
+        return query.split(whereSeparator: \.isWhitespace).allSatisfy {
+            fields.range(of: String($0), options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+    }
 }
 
 actor MusicBrainz {
@@ -133,6 +146,12 @@ actor MusicBrainz {
     }
 
     private struct Release: Decodable {
+        struct LabelInfo: Decodable {
+            struct Label: Decodable { let name: String }
+            let label: Label?
+            let catalogNumber: String?
+            enum CodingKeys: String, CodingKey { case label, catalogNumber = "catalog-number" }
+        }
         struct Identifier: Decodable { let id: String }
         struct ReleaseGroup: Decodable {
             let id: String
@@ -168,6 +187,7 @@ actor MusicBrainz {
         let status: String?
         let barcode: String?
         let disambiguation: String?
+        let labelInfo: [LabelInfo]?
         let artistCredit: [Credit]?
         let media: [Medium]?
         let releaseGroup: ReleaseGroup?
@@ -175,6 +195,7 @@ actor MusicBrainz {
 
         enum CodingKeys: String, CodingKey {
             case id, title, date, country, status, barcode, disambiguation, media
+            case labelInfo = "label-info"
             case artistCredit = "artist-credit", releaseGroup = "release-group"
             case coverArtArchive = "cover-art-archive"
         }
@@ -185,7 +206,7 @@ actor MusicBrainz {
         let request = try Service.url(server, path: ["ws", "2", "discid", toc.id], query: [
             .init(name: "fmt", value: "json"),
             .init(name: "cdstubs", value: "no"),
-            .init(name: "inc", value: "recordings artist-credits release-groups"),
+            .init(name: "inc", value: "recordings artist-credits release-groups labels"),
             .init(name: "toc", value: toc.query)
         ])
         let data: Data?
@@ -197,6 +218,40 @@ actor MusicBrainz {
         }
         guard let data else { return [] }
         return try Self.matches(from: data, discID: toc.id, tracks: tracks, discTitle: discTitle)
+    }
+
+    static func releaseID(from input: String) -> String? {
+        let input = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let id = UUID(uuidString: input) { return id.uuidString.lowercased() }
+        guard let url = URL(string: input), ["https", "http"].contains(url.scheme ?? ""),
+              let release = url.pathComponents.firstIndex(of: "release"),
+              url.pathComponents.indices.contains(release + 1),
+              let id = UUID(uuidString: url.pathComponents[release + 1]) else { return nil }
+        return id.uuidString.lowercased()
+    }
+
+    func pressing(server: String, releaseID: String, discID: String?, tracks: [DiscTrack]) async throws -> Album? {
+        let url = try Service.url(server, path: ["ws", "2", "release", releaseID], query: [
+            .init(name: "fmt", value: "json"),
+            .init(name: "inc", value: "recordings artist-credits release-groups labels discids")
+        ])
+        guard let data = try await fetch(url) else { return nil }
+        return try Self.manualMatch(from: data, discID: discID, tracks: tracks)
+    }
+
+    static func manualMatch(from data: Data, discID: String?, tracks: [DiscTrack]) throws -> Album? {
+        let release = try JSONDecoder().decode(Release.self, from: data)
+        let candidates = (release.media ?? []).filter { $0.tracks?.count == tracks.count }
+        guard !tracks.isEmpty else { return nil }
+        if let discID, let exact = candidates.first(where: { $0.discs?.contains { $0.id == discID } == true }) {
+            return album(for: release, medium: exact, exact: true)
+        }
+        let closest = candidates.compactMap { medium -> (Release.Medium, Double)? in
+            guard let entries = medium.tracks, let score = distance(entries, from: tracks) else { return nil }
+            return (medium, score)
+        }.sorted { $0.1 < $1.1 }
+        guard let best = closest.first, closest.count == 1 || closest[1].1 > best.1 else { return nil }
+        return album(for: release, medium: best.0, exact: false)
     }
 
     private func fetch(_ url: URL) async throws -> Data? {
@@ -222,37 +277,48 @@ actor MusicBrainz {
                 return (medium, distance)
             }
             let closest = nearby.min { $0.distance < $1.distance }
-            guard let medium = exact ?? closest?.medium, let entries = medium.tracks else { return nil }
+            guard let medium = exact ?? closest?.medium else { return nil }
 
-            let artist = credit(release.artistCredit)
-            var editionParts = [release.date, release.country, release.disambiguation, release.barcode]
-            if (release.media?.count ?? 0) > 1 {
-                editionParts.append(medium.position.map { "Disc \($0)" })
-            }
-            let edition = editionParts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-            let date = [release.date, release.releaseGroup?.firstReleaseDate].compactMap { $0 }
-                .first { $0.prefix(4).count == 4 && $0.prefix(4).allSatisfy(\.isNumber) }
-            let album = Album(id: release.id, title: release.title, artist: artist, year: date.map { String($0.prefix(4)) },
-                              tracks: entries.map {
-                                  CatalogTrack(title: $0.title,
-                                               artist: credit($0.artistCredit ?? $0.recording?.artistCredit) ?? artist)
-                              },
-                              releaseGroup: release.releaseGroup?.id, edition: edition.isEmpty ? nil : edition,
-                              exactPressing: exact != nil)
+            let album = album(for: release, medium: medium, exact: exact != nil)
             let quality = (release.status == "Official" ? 2 : 0) + (release.coverArtArchive?.front == true ? 1 : 0)
             let sameTitle = normalized(release.title) == title
-            return (album, closest?.distance ?? 0, sameTitle, quality, date ?? "9999")
+            let date = release.date.flatMap { $0.isEmpty ? nil : $0 } ?? album.year ?? "9999"
+            return (album, closest?.distance ?? 0, sameTitle, quality, date)
         }
         return ranked.sorted {
             if $0.album.exactPressing != $1.album.exactPressing { return $0.album.exactPressing }
+            if $0.titleMatch != $1.titleMatch { return $0.titleMatch }
+            if $0.album.exactPressing, $0.album.isMultiDisc != $1.album.isMultiDisc { return !$0.album.isMultiDisc }
             if !$0.album.exactPressing {
-                if $0.titleMatch != $1.titleMatch { return $0.titleMatch }
                 if $0.distance != $1.distance { return $0.distance < $1.distance }
             }
             if $0.quality != $1.quality { return $0.quality > $1.quality }
             if $0.date != $1.date { return $0.date < $1.date }
             return $0.album.id < $1.album.id
         }.map(\.album)
+    }
+
+    private static func album(for release: Release, medium: Release.Medium, exact: Bool) -> Album {
+        let artist = credit(release.artistCredit)
+        var editionParts = [release.date, release.country, release.disambiguation]
+        for label in release.labelInfo ?? [] {
+            editionParts.append(contentsOf: [label.label?.name, label.catalogNumber])
+        }
+        editionParts.append(release.barcode)
+        let mediaCount = release.media?.count ?? 0
+        if mediaCount > 1 {
+            editionParts.append(medium.position.map { "Disc \($0) of \(mediaCount)" })
+        }
+        let edition = editionParts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let date = [release.date, release.releaseGroup?.firstReleaseDate].compactMap { $0 }
+            .first { $0.prefix(4).count == 4 && $0.prefix(4).allSatisfy(\.isNumber) }
+        return Album(id: release.id, title: release.title, artist: artist, year: date.map { String($0.prefix(4)) },
+                          tracks: (medium.tracks ?? []).map {
+                              CatalogTrack(title: $0.title,
+                                           artist: credit($0.artistCredit ?? $0.recording?.artistCredit) ?? artist)
+                          },
+                          releaseGroup: release.releaseGroup?.id, edition: edition.isEmpty ? nil : edition,
+                          exactPressing: exact, mediaCount: mediaCount)
     }
 
     private static func distance(_ candidate: [Release.Medium.Track], from disc: [DiscTrack]) -> Double? {

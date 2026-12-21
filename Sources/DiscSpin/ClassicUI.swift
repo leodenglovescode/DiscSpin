@@ -108,6 +108,8 @@ final class ClassicApplication: NSObject, NSApplicationDelegate {
 private struct ClassicPlayerView: View {
     @ObservedObject var player: Player
     @ObservedObject var preferences: Preferences
+    @State private var isFullscreen = false
+    @State private var pressingQuery = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -121,7 +123,11 @@ private struct ClassicPlayerView: View {
             Divider()
             transport
         }
-        .background(ClassicBackdrop(opacity: preferences.glassOpacity))
+        .background(FullscreenBackdrop(background: preferences.fullscreenBackground, isFullscreen: isFullscreen,
+                                       opacity: preferences.glassOpacity) {
+            ClassicBackdrop(opacity: preferences.glassOpacity)
+        })
+        .background(FullscreenWindowObserver { isFullscreen = $0 }.frame(width: 0, height: 0))
         .sheet(isPresented: $player.choosingPressing) { pressingPicker }
     }
 
@@ -157,7 +163,7 @@ private struct ClassicPlayerView: View {
             if player.artworkUnavailable {
                 Button("Retry cover", action: player.retryArtwork)
             }
-            if !player.albums.isEmpty {
+            if player.canChoosePressing {
                 Button("Choose pressing…") { player.choosingPressing = true }
             }
             HStack {
@@ -235,11 +241,15 @@ private struct ClassicPlayerView: View {
     private var pressingPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Choose a pressing").font(.title).bold()
-            Text(player.albums.first?.exactPressing == true ? "These releases share this CD’s Disc ID."
-                 : "These releases have a similar track layout.").foregroundColor(.secondary)
+            if player.albums.filter(\.exactPressing).count > 1 {
+                Text("These pressings share a Disc ID. Compare the year, region, and barcode on your copy.")
+                    .foregroundColor(.secondary)
+            }
+            PressingSearch(player: player, query: $pressingQuery)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(player.albums, id: \.id) { album in
+                    ForEach(player.albums.filter { $0.matchesPressingFilter(pressingQuery)
+                        || $0.id == MusicBrainz.releaseID(from: pressingQuery) }, id: \.id) { album in
                         Button { player.selectAlbum(album.id) } label: {
                             VStack(alignment: .leading) {
                                 Text(album.title).fontWeight(.semibold)
@@ -257,6 +267,7 @@ private struct ClassicPlayerView: View {
             }
         }
         .padding(20).frame(width: 500, height: 390)
+        .onAppear { pressingQuery = "" }
     }
 }
 
@@ -483,6 +494,10 @@ private struct ClassicSettingsView: View {
                 Toggle("Show audio quality", isOn: $preferences.showsAudioQuality)
                 Toggle("Reveal the visualizer", isOn: $preferences.visualizer)
                 Slider(value: $preferences.glassOpacity, in: 0...1) { Text("Background opacity") }
+
+                Divider()
+                Text("Background image").font(.headline)
+                FullscreenBackgroundSettings(background: preferences.fullscreenBackground)
 
                 Divider()
                 Text("Discord").font(.headline)

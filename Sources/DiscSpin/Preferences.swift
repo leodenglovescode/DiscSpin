@@ -24,6 +24,7 @@ enum PressingSelection: String, CaseIterable, Identifiable {
 final class Preferences: ObservableObject {
     private let defaults: UserDefaults
     var changed: (() -> Void)?
+    let fullscreenBackground: FullscreenBackground
 
     @Published var autoplay: Bool { didSet { save(autoplay, "autoplay") } }
     @Published var shufflesTracks: Bool { didSet { save(shufflesTracks, "shufflesTracks") } }
@@ -54,6 +55,7 @@ final class Preferences: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        fullscreenBackground = FullscreenBackground(defaults: defaults)
         defaults.register(defaults: [
             "autoplay": true, "glassOpacity": 0.28, "rpm": 12.0, "visualizer": false,
             "shufflesTracks": false, "repeatMode": RepeatMode.off.rawValue,

@@ -62,6 +62,8 @@ Use **Shuffle** in the playback controls to play each track once in a randomized
 
 Turn on **Simulate a real CD player** to model 1× disc rotation. The on-screen disc spins up, the printed artwork blurs as it gains speed, and the disc coasts to a stop when paused. The optional visualizer draws a live waveform whose colored trails expand with bass hits.
 
+In **Settings → Appearance → Background image**, choose an image to show behind the player in fullscreen. Turn on **Also show in windowed mode** to use the same image in both modes. DiscSpin saves a local copy. On macOS 26 and later, the Liquid Glass playback controls pick up the image beneath them.
+
 DiscSpin shows the CD’s lossless stereo format beneath the left panel. Turn it off with **Show audio quality** in Appearance settings.
 
 **Automatically decode HDCD** is on by default in **Settings → Playback**. The HDCD badge beside Lossless glows gold when decoding is active and appears gray when an HDCD signal is detected without active processing.
@@ -86,7 +88,7 @@ When DiscSpin has a loaded cover, the snapshot includes `artworkPath`. Fetch tha
 
 ## Providers
 
-- **MusicBrainz** looks for an exact Disc ID first, then compares track layouts for pressings without an exact entry. In **Settings → Providers → Pressing selection**, choose **Automatic** to use the closest match or **Ask me** to choose among ambiguous or approximate matches. If there’s no match, playback uses the names supplied by macOS.
+- **MusicBrainz** looks for an exact Disc ID first, then compares track layouts. When the same Disc ID appears on both a standalone CD and a set, DiscSpin favors the standalone CD unless the disc’s title matches the set. Use **Choose Pressing** to filter matches by release details such as year and barcode, or paste a MusicBrainz release link or ID to select a matching release. **Settings → Providers → Pressing selection** controls whether to choose automatically or ask about ambiguous matches.
 - **Cover Art Archive** supplies album artwork, with a release-group fallback when the exact edition has no cover. Leave the artwork URL blank to disable downloads.
 - **LRCLIB** looks up the active track by title, artist, album, and duration when the Lyrics pane is open. When LRCLIB provides word timing, DiscSpin highlights each word as it’s sung. It also supports line-synced and plain lyrics.
 

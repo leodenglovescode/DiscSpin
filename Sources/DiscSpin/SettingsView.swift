@@ -51,6 +51,9 @@ struct SettingsView: View {
     private var appearance: some View {
         let prefs = preferences
         return Form {
+            Section("Background image") {
+                FullscreenBackgroundSettings(background: prefs.fullscreenBackground)
+            }
             Section("Player") {
                 Picker("Left panel", selection: Binding(get: { prefs.visiblePane }, set: { prefs.leftPane = $0 })) {
                     ForEach(LeftPane.allCases.filter { $0 != .visualizer || prefs.visualizer }) { pane in

@@ -76,3 +76,46 @@ import Testing
     #expect(matches.map(\.id) == ["exact"])
     #expect(!PressingSelection.ask.asksUser(about: matches))
 }
+
+@Test func sharedDiscIDPrefersStandaloneAndKeepsOtherEditionsSearchable() throws {
+    let track = DiscTrack(number: 1, file: URL(fileURLWithPath: "/track1"), title: "Track 1", duration: 90)
+    let data = Data("""
+        {"id":"shared","releases":[
+          {"id":"box","title":"Collected Records","date":"2010","status":"Official","cover-art-archive":{"front":true},
+           "media":[{"position":1,"tracks":[]},{"position":2,"discs":[{"id":"shared"}],"tracks":[{"title":"Song"}]}]},
+          {"id":"standalone","title":"One Record","date":"2013","label-info":[{"label":{"name":"Small Label"},"catalog-number":"SL 001"}],
+           "barcode":"222222","media":[{"position":1,"discs":[{"id":"shared"}],"tracks":[{"title":"Song"}]}]}
+        ]}
+        """.utf8)
+    let matches = try MusicBrainz.matches(from: data, discID: "shared", tracks: [track], discTitle: "Audio CD")
+    #expect(matches.map(\.id) == ["standalone", "box"])
+    #expect(matches.map(\.exactPressing) == [true, true])
+    #expect(matches.filter { $0.matchesPressingFilter("small 222222") }.map(\.id) == ["standalone"])
+    let namedBox = try MusicBrainz.matches(from: data, discID: "shared", tracks: [track], discTitle: "Collected Records")
+    #expect(namedBox.first?.id == "box")
+
+    var cache = PressingCache.Entry(toc: "toc", catalogServer: "server", matches: Array(matches.reversed()),
+                                   selectedID: "box", cover: nil)
+    #expect(cache.preferredMatches.first?.id == "standalone")
+    cache.explicitlySelected = true
+    #expect(cache.preferredMatches.first?.id == "box")
+}
+
+@Test func manualReleaseLookupSelectsTheMatchingMedium() throws {
+    let track = DiscTrack(number: 1, file: URL(fileURLWithPath: "/track1"), title: "Track 1", duration: 90)
+    let id = "65d83a1c-82d3-43a6-8c35-1b9de0f410b1"
+    #expect(MusicBrainz.releaseID(from: " https://musicbrainz.org/release/\(id)?x=1 ") == id)
+    #expect(MusicBrainz.releaseID(from: "https://musicbrainz.org/recording/\(id)") == nil)
+    let data = Data("""
+        {"id":"\(id)","title":"Two Discs","media":[
+          {"position":1,"tracks":[{"title":"Other song","length":84000}]},
+          {"position":2,"discs":[{"id":"shared"}],"tracks":[{"title":"Correct song","length":90000}]}
+        ]}
+        """.utf8)
+    let match = try MusicBrainz.manualMatch(from: data, discID: "shared", tracks: [track])
+    #expect(match?.tracks.first?.title == "Correct song")
+    #expect(match?.edition == "Disc 2 of 2")
+    #expect(match?.exactPressing == true)
+    let fallback = try MusicBrainz.manualMatch(from: data, discID: nil, tracks: [track])
+    #expect(fallback?.exactPressing == false)
+}

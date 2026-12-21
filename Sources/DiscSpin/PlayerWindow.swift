@@ -3,9 +3,19 @@ import SwiftUI
 @available(macOS 26.0, *)
 struct PlayerWindow: View {
     @ObservedObject var player: Player
+    @ObservedObject private var fullscreenBackground: FullscreenBackground
+    @State private var isFullscreen = false
+
+    init(player: Player) {
+        self.player = player
+        fullscreenBackground = player.preferences.fullscreenBackground
+    }
+
+    private var usesFullscreenHeader: Bool { isFullscreen && fullscreenBackground.image != nil }
 
     var body: some View {
         VStack(spacing: 0) {
+            if usesFullscreenHeader { fullscreenHeader }
             HStack(spacing: 0) {
                 MediaDisplay(player: player)
                     .frame(minWidth: 355, maxWidth: .infinity)
@@ -15,37 +25,65 @@ struct PlayerWindow: View {
             Transport(player: player)
         }
         .background {
-            Color(nsColor: .windowBackgroundColor)
-                .opacity(player.preferences.glassOpacity)
-                .ignoresSafeArea()
+            FullscreenBackdrop(background: fullscreenBackground, isFullscreen: isFullscreen,
+                               opacity: player.preferences.glassOpacity) {
+                Color(nsColor: .windowBackgroundColor)
+                    .opacity(player.preferences.glassOpacity)
+                    .ignoresSafeArea()
+            }
         }
+        .background(FullscreenWindowObserver { isFullscreen = $0 }.frame(width: 0, height: 0))
         .containerBackground(.ultraThinMaterial, for: .window)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .toolbarVisibility(usesFullscreenHeader ? .hidden : .automatic, for: .windowToolbar)
         .sheet(isPresented: $player.choosingPressing) {
             PressingPicker(player: player)
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                CDMenu(player: player)
-                Menu {
-                    Picker("Display", selection: Binding(
-                        get: { player.preferences.visiblePane },
-                        set: { player.preferences.leftPane = $0 }
-                    )) {
-                        ForEach(LeftPane.allCases.filter { $0 != .visualizer || player.preferences.visualizer }) {
-                            Text($0.rawValue).tag($0)
-                        }
-                    }
-                } label: {
-                    Label("Left panel", systemImage: "rectangle.lefthalf.inset.filled")
-                }
-                .help("Change left panel")
-                SettingsLink {
-                    Label("Settings", systemImage: "gearshape")
-                }
-                .help("DiscSpin Settings")
+                if !usesFullscreenHeader { toolbarControls }
             }
         }
+    }
+
+    private var fullscreenHeader: some View {
+        HStack(spacing: 8) {
+            Text("DiscSpin").font(.headline)
+            Spacer()
+            HStack(spacing: 8) {
+                toolbarControls
+                Button("Exit Fullscreen", systemImage: "arrow.down.right.and.arrow.up.left") {
+                    NSApp.keyWindow?.toggleFullScreen(nil)
+                }
+                .help("Exit Fullscreen")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.glass)
+            .controlSize(.large)
+        }
+        .padding(.horizontal, 20)
+        .frame(height: 52)
+    }
+
+    @ViewBuilder private var toolbarControls: some View {
+        CDMenu(player: player)
+        Menu {
+            Picker("Display", selection: Binding(
+                get: { player.preferences.visiblePane },
+                set: { player.preferences.leftPane = $0 }
+            )) {
+                ForEach(LeftPane.allCases.filter { $0 != .visualizer || player.preferences.visualizer }) {
+                    Text($0.rawValue).tag($0)
+                }
+            }
+        } label: {
+            Label("Left panel", systemImage: "rectangle.lefthalf.inset.filled")
+        }
+        .help("Change left panel")
+        SettingsLink {
+            Label("Settings", systemImage: "gearshape")
+        }
+        .help("DiscSpin Settings")
     }
 
     private var details: some View {
@@ -180,7 +218,7 @@ private struct CDMenu: View {
             if player.artworkUnavailable {
                 Button("Retry Cover Artwork", systemImage: "photo") { player.retryArtwork() }
             }
-            if !player.albums.isEmpty {
+            if player.canChoosePressing {
                 Button("Choose Pressing…", systemImage: "opticaldisc") { player.choosingPressing = true }
             }
         } label: {
@@ -195,16 +233,22 @@ private struct PressingPicker: View {
     @ObservedObject var player: Player
     @Environment(\.dismiss) private var dismiss
     @State private var selected: String?
+    @State private var query = ""
+
+    private var matches: [Album] {
+        player.albums.filter { $0.matchesPressingFilter(query) || $0.id == MusicBrainz.releaseID(from: query) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Choose a pressing").font(.title2.bold())
-            Text(player.albums.first?.exactPressing == true
-                 ? "Multiple releases share this CD’s Disc ID."
-                 : "No exact Disc ID match. These releases have a similar track layout.")
-                .foregroundStyle(.secondary)
+            if player.albums.filter(\.exactPressing).count > 1 {
+                Text("These pressings share a Disc ID. Compare the year, region, and barcode on your copy.")
+                    .foregroundStyle(.secondary)
+            }
+            PressingSearch(player: player, query: $query)
             List(selection: $selected) {
-                ForEach(player.albums, id: \.id) { album in
+                ForEach(matches, id: \.id) { album in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(album.title).fontWeight(.semibold)
@@ -213,7 +257,7 @@ private struct PressingPicker: View {
                             }
                             Spacer()
                             if album.id == player.albums.first?.id {
-                                Text("Closest match").font(.caption).foregroundStyle(.secondary)
+                                Text("Suggested").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         if let edition = album.edition {
@@ -233,7 +277,7 @@ private struct PressingPicker: View {
                     if let selected { player.selectAlbum(selected) }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(selected == nil)
+                .disabled(!matches.contains { $0.id == selected } || player.lookingUpPressing)
             }
         }
         .padding(22)

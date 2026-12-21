@@ -33,6 +33,14 @@ actor PressingCache {
         let matches: [Album]
         let selectedID: String
         let cover: Cover?
+        var explicitlySelected: Bool? = nil
+
+        var preferredMatches: [Album] {
+            guard explicitlySelected == nil,
+                  let selected = matches.first(where: { $0.id == selectedID }), selected.isMultiDisc,
+                  let standalone = matches.first(where: { $0.exactPressing && !$0.isMultiDisc }) else { return matches }
+            return [standalone] + matches.filter { $0.id != standalone.id }
+        }
     }
 
     private let directory: URL
@@ -63,7 +71,8 @@ actor PressingCache {
         let old = entry.cover == nil ? read(key) : nil
         let saved = Entry(toc: entry.toc, catalogServer: entry.catalogServer, matches: entry.matches,
                           selectedID: entry.selectedID,
-                          cover: entry.cover ?? (old?.selectedID == entry.selectedID ? old?.cover : nil))
+                          cover: entry.cover ?? (old?.selectedID == entry.selectedID ? old?.cover : nil),
+                          explicitlySelected: entry.explicitlySelected)
         let data = try JSONEncoder().encode(saved)
         guard data.count <= limit else {
             try trim(to: limit)
